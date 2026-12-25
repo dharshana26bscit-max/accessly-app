@@ -130,6 +130,52 @@ function getSubmissionResponses(submissionId, includeInternal = false) {
     }))
 }
 
+const STATUS_LABEL = {
+  pending: 'Pending',
+  in_progress: 'In Progress',
+  resolved: 'Resolved',
+  rejected: 'Rejected',
+}
+
+function createNotification({
+  userId = null,
+  submissionId,
+  referenceCode,
+  title,
+  message,
+  type,
+  status = null,
+}) {
+  db.prepare(
+    `INSERT INTO notifications (id, user_id, submission_id, reference_code, title, message, type, status, is_read, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+  ).run(
+    `ntf-${generateHex(8)}`,
+    userId,
+    submissionId,
+    referenceCode,
+    title,
+    message,
+    type,
+    status,
+    new Date().toISOString(),
+  )
+}
+
+function toNotificationDto(row) {
+  return {
+    id: row.id,
+    submissionId: row.submission_id,
+    referenceCode: row.reference_code,
+    title: row.title,
+    message: row.message,
+    type: row.type,
+    status: row.status,
+    isRead: Boolean(row.is_read),
+    createdAt: row.created_at,
+  }
+}
+
 function syncLatestPublicAdminNote(submissionId) {
   const latest = db
     .prepare(
@@ -1259,13 +1305,14 @@ const server = createServer(async (req, res) => {
         `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
          VALUES (?, ?, ?, ?, ?)`,
       )
-      const findStmt = db.prepare('SELECT id FROM submissions WHERE id = ?')
+      const findStmt = db.prepare('SELECT id, user_id, reference_code, title FROM submissions WHERE id = ?')
 
       let updatedCount = 0
       db.exec('BEGIN')
       try {
         for (const id of ids) {
-          if (!findStmt.get(id)) continue
+          const found = findStmt.get(id)
+          if (!found) continue
           updateStmt.run(nextStatus, adminNote, nowIso, id)
           histStmt.run(
             id,
@@ -1274,6 +1321,15 @@ const server = createServer(async (req, res) => {
             `${admin.name} (Admin)`,
             nowIso,
           )
+          createNotification({
+            userId: found.user_id,
+            submissionId: found.id,
+            referenceCode: found.reference_code,
+            title: `${found.reference_code} moved to ${STATUS_LABEL[nextStatus] ?? nextStatus}`,
+            message: adminNote || `${found.title} is now ${STATUS_LABEL[nextStatus] ?? nextStatus}.`,
+            type: 'status_change',
+            status: nextStatus,
+          })
           updatedCount++
         }
         db.exec('COMMIT')
@@ -1349,7 +1405,7 @@ const server = createServer(async (req, res) => {
       }
 
       const target = db
-        .prepare('SELECT id, reference_code, author_email FROM submissions WHERE id = ?')
+        .prepare('SELECT id, user_id, reference_code, title, author_email FROM submissions WHERE id = ?')
         .get(targetId)
       if (!target) {
         sendJson(res, 404, { ok: false, error: 'Submission not found' })
@@ -1371,6 +1427,17 @@ const server = createServer(async (req, res) => {
         `${admin.name} (Admin)`,
         nowIso,
       )
+
+      createNotification({
+        userId: target.user_id,
+        submissionId: target.id,
+        referenceCode: target.reference_code,
+        title: `${target.reference_code} is now ${STATUS_LABEL[nextStatus] ?? nextStatus}`,
+        message:
+          adminNote || `An administrator updated "${target.title}" to ${STATUS_LABEL[nextStatus] ?? nextStatus}.`,
+        type: 'status_change',
+        status: nextStatus,
+      })
 
       logAuthEvent({
         userId: admin.user_id,
@@ -1409,7 +1476,7 @@ const server = createServer(async (req, res) => {
       }
 
       const target = db
-        .prepare('SELECT id, status FROM submissions WHERE id = ?')
+        .prepare('SELECT id, user_id, reference_code, title, status FROM submissions WHERE id = ?')
         .get(targetId)
       if (!target) {
         sendJson(res, 404, { ok: false, error: 'Submission not found' })
@@ -1456,6 +1523,31 @@ const server = createServer(async (req, res) => {
           `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
            VALUES (?, ?, ?, ?, ?)`,
         ).run(targetId, nextStatus, `Official response: ${message}`, actorName, nowIso)
+      }
+
+      if (visibility === 'public') {
+        createNotification({
+          userId: target.user_id,
+          submissionId: target.id,
+          referenceCode: target.reference_code,
+          title:
+            requestedStatus && requestedStatus !== target.status
+              ? `${target.reference_code}: ${STATUS_LABEL[nextStatus]} + new reply`
+              : `New admin reply on ${target.reference_code}`,
+          message: message,
+          type: 'admin_response',
+          status: nextStatus,
+        })
+      } else if (requestedStatus && requestedStatus !== target.status) {
+        createNotification({
+          userId: target.user_id,
+          submissionId: target.id,
+          referenceCode: target.reference_code,
+          title: `${target.reference_code} is now ${STATUS_LABEL[nextStatus] ?? nextStatus}`,
+          message: `An administrator updated "${target.title}" to ${STATUS_LABEL[nextStatus] ?? nextStatus}.`,
+          type: 'status_change',
+          status: nextStatus,
+        })
       }
 
       logAuthEvent({
@@ -1645,6 +1737,102 @@ const server = createServer(async (req, res) => {
     if (req.method === 'DELETE' && auditDelMatch) {
       const targetId = decodeURIComponent(auditDelMatch[1])
       db.prepare('DELETE FROM accessibility_audits WHERE id = ?').run(targetId)
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // =====================================================
+    // NOTIFICATIONS ENDPOINTS (Status Updates & Replies)
+    // =====================================================
+
+    // 25. List notifications for signed-in user (or tracked codes for guests)
+    if (req.method === 'GET' && pathname === '/api/notifications') {
+      const activeUser = lookupActiveSession(req)
+      const rawCodes = url.searchParams.get('codes') || ''
+      const trackedCodes = rawCodes
+        .split(',')
+        .map((c) => c.trim().toUpperCase())
+        .filter((c) => /^ACC-\d{4,6}$/.test(c))
+        .slice(0, 10)
+
+      let rows = []
+      if (activeUser) {
+        if (trackedCodes.length > 0) {
+          const placeholders = trackedCodes.map(() => '?').join(',')
+          rows = db
+            .prepare(
+              `SELECT * FROM notifications
+               WHERE user_id = ? OR UPPER(reference_code) IN (${placeholders})
+               ORDER BY created_at DESC LIMIT 40`,
+            )
+            .all(activeUser.user_id, ...trackedCodes)
+        } else {
+          rows = db
+            .prepare(
+              `SELECT * FROM notifications
+               WHERE user_id = ?
+               ORDER BY created_at DESC LIMIT 40`,
+            )
+            .all(activeUser.user_id)
+        }
+      } else if (trackedCodes.length > 0) {
+        const placeholders = trackedCodes.map(() => '?').join(',')
+        rows = db
+          .prepare(
+            `SELECT * FROM notifications
+             WHERE UPPER(reference_code) IN (${placeholders})
+             ORDER BY created_at DESC LIMIT 30`,
+          )
+          .all(...trackedCodes)
+      }
+
+      const notifications = rows.map(toNotificationDto)
+      const unreadCount = notifications.filter((n) => !n.isRead).length
+      sendJson(res, 200, { ok: true, notifications, unreadCount })
+      return
+    }
+
+    // 26. Mark single notification read
+    const notifReadMatch = pathname.match(/^\/api\/notifications\/([^/]+)\/read$/)
+    if (req.method === 'POST' && notifReadMatch) {
+      const id = decodeURIComponent(notifReadMatch[1])
+      db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ?').run(id)
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // 27. Mark all notifications read for current user / tracked codes
+    if (req.method === 'POST' && pathname === '/api/notifications/read-all') {
+      const activeUser = lookupActiveSession(req)
+      const body = await readJsonBody(req)
+      const codes = Array.isArray(body.codes)
+        ? body.codes
+            .filter((c) => typeof c === 'string')
+            .map((c) => c.trim().toUpperCase())
+            .filter((c) => /^ACC-\d{4,6}$/.test(c))
+            .slice(0, 10)
+        : []
+
+      if (activeUser) {
+        db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(
+          activeUser.user_id,
+        )
+      }
+      if (codes.length > 0) {
+        const placeholders = codes.map(() => '?').join(',')
+        db.prepare(
+          `UPDATE notifications SET is_read = 1 WHERE UPPER(reference_code) IN (${placeholders})`,
+        ).run(...codes)
+      }
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // 28. Dismiss/delete notification
+    const notifDelMatch = pathname.match(/^\/api\/notifications\/([^/]+)$/)
+    if (req.method === 'DELETE' && notifDelMatch) {
+      const id = decodeURIComponent(notifDelMatch[1])
+      db.prepare('DELETE FROM notifications WHERE id = ?').run(id)
       sendJson(res, 200, { ok: true })
       return
     }

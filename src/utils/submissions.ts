@@ -1,5 +1,6 @@
 import type {
   AccessibilitySubmission,
+  AppNotification,
   AuditRecord,
   IssueSubtype,
   SubmissionSeverity,
@@ -493,6 +494,48 @@ export async function saveAuditToDb(audit: AuditRecord): Promise<boolean> {
 export async function deleteAuditFromDb(auditId: string): Promise<boolean> {
   const { status, data, networkError } = await request<{ ok: boolean }>(
     `/audits/${encodeURIComponent(auditId)}`,
+    { method: 'DELETE' },
+  )
+  return !networkError && status === 200 && Boolean(data?.ok)
+}
+
+export async function fetchNotifications(
+  trackedCodes: string[] = [],
+): Promise<{ notifications: AppNotification[]; unreadCount: number } | null> {
+  const qs = trackedCodes.length > 0 ? `?codes=${encodeURIComponent(trackedCodes.join(','))}` : ''
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    notifications?: AppNotification[]
+    unreadCount?: number
+  }>(`/notifications${qs}`, { method: 'GET' })
+  if (networkError || status !== 200 || !data?.ok || !Array.isArray(data.notifications)) {
+    return null
+  }
+  return {
+    notifications: data.notifications,
+    unreadCount: data.unreadCount ?? data.notifications.filter((n) => !n.isRead).length,
+  }
+}
+
+export async function markNotificationRead(id: string): Promise<boolean> {
+  const { status, data, networkError } = await request<{ ok: boolean }>(
+    `/notifications/${encodeURIComponent(id)}/read`,
+    { method: 'POST' },
+  )
+  return !networkError && status === 200 && Boolean(data?.ok)
+}
+
+export async function markAllNotificationsRead(codes: string[] = []): Promise<boolean> {
+  const { status, data, networkError } = await request<{ ok: boolean }>(
+    '/notifications/read-all',
+    { method: 'POST', body: JSON.stringify({ codes }) },
+  )
+  return !networkError && status === 200 && Boolean(data?.ok)
+}
+
+export async function dismissNotification(id: string): Promise<boolean> {
+  const { status, data, networkError } = await request<{ ok: boolean }>(
+    `/notifications/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   )
   return !networkError && status === 200 && Boolean(data?.ok)

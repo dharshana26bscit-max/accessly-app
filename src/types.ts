@@ -32,6 +32,18 @@ export interface SubmissionResponse {
   createdAt: string
 }
 
+export interface AppNotification {
+  id: string
+  submissionId: string | null
+  referenceCode: string
+  title: string
+  message: string
+  type: 'status_change' | 'admin_response'
+  status: SubmissionStatus | null
+  isRead: boolean
+  createdAt: string
+}
+
 export interface AccessibilitySubmission {
   id: string
   referenceCode: string

@@ -8,6 +8,7 @@ import { ExploreView } from './components/ExploreView'
 import { FeedbackView } from './components/FeedbackView'
 import { HomeView } from './components/HomeView'
 import { NavShell } from './components/NavShell'
+import { NotificationsDrawer } from './components/NotificationsDrawer'
 import { PlaceDetailModal } from './components/PlaceDetailModal'
 import { ProgressView } from './components/ProgressView'
 import { ReportBarrierModal } from './components/ReportBarrierModal'
@@ -17,6 +18,7 @@ import { FEATURE_META, INITIAL_STATE } from './data/seed'
 import type {
   AccessibilitySettings,
   AccessibilitySubmission,
+  AppNotification,
   AppState,
   AuditRating,
   AuditRecord,
@@ -32,7 +34,12 @@ import { fetchCurrentSession, logoutFromBackend } from './utils/auth'
 import { clearState, loadState, saveState } from './utils/storage'
 import {
   deleteAuditFromDb,
+  dismissNotification,
   fetchAuditsFromDb,
+  fetchNotifications,
+  loadRecentTrackingCodes,
+  markAllNotificationsRead,
+  markNotificationRead,
   saveAuditToDb,
 } from './utils/submissions'
 
@@ -57,6 +64,11 @@ export function App() {
   const [trackerOpen, setTrackerOpen] = useState(false)
   const [trackerCode, setTrackerCode] = useState('')
   const [trackerKey, setTrackerKey] = useState(0)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [notifLoading, setNotifLoading] = useState(false)
+  const seenNotifIds = useRef<Set<string>>(new Set())
+  const initialNotifLoaded = useRef(false)
   const [a11yOpen, setA11yOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -125,6 +137,71 @@ export function App() {
     setToast(message)
     toastTimer.current = window.setTimeout(() => setToast(null), 3200)
   }, [])
+
+  const loadNotifications = useCallback(
+    async (announceNew = false) => {
+      setNotifLoading(true)
+      const codes = loadRecentTrackingCodes()
+      const res = await fetchNotifications(codes)
+      setNotifLoading(false)
+      if (!res) return
+      if (announceNew && initialNotifLoaded.current) {
+        const fresh = res.notifications.find(
+          (n) => !n.isRead && !seenNotifIds.current.has(n.id),
+        )
+        if (fresh) {
+          showToast(`Update: ${fresh.title}`)
+        }
+      }
+      for (const n of res.notifications) seenNotifIds.current.add(n.id)
+      initialNotifLoaded.current = true
+      setNotifications(res.notifications)
+    },
+    [showToast],
+  )
+
+  // Initial load + gentle 20s polling for live report status notifications
+  useEffect(() => {
+    if (authChecking) return
+    let active = true
+    const run = async (announce: boolean) => {
+      if (!active || document.visibilityState !== 'visible') return
+      await loadNotifications(announce)
+    }
+    void run(false)
+    const intervalId = window.setInterval(() => {
+      void run(true)
+    }, 20_000)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+    }
+  }, [authChecking, session?.userId, loadNotifications])
+
+  const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length
+
+  const handleOpenNotification = (notif: AppNotification) => {
+    if (!notif.isRead) {
+      void markNotificationRead(notif.id)
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n)),
+      )
+    }
+    setNotificationsOpen(false)
+    openTracker(notif.referenceCode)
+  }
+
+  const handleMarkAllRead = () => {
+    const codes = loadRecentTrackingCodes()
+    void markAllNotificationsRead(codes)
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
+    showToast('All notifications marked as read')
+  }
+
+  const handleDismissNotification = (id: string) => {
+    void dismissNotification(id)
+    setNotifications((prev) => prev.filter((n) => n.id !== id))
+  }
 
   const openPlace = state.places.find((p) => p.id === openPlaceId) ?? null
   const activeBarriers = state.updates.filter((u) => u.type === 'barrier' && !u.resolved).length
@@ -452,9 +529,14 @@ export function App() {
       onSelectTab={setActiveTab}
       barrierCount={activeBarriers}
       activeA11yCount={activeA11yCount}
+      unreadNotifications={unreadNotificationsCount}
       neighbourhood={state.neighbourhood}
       session={session}
       onOpenA11y={() => setA11yOpen(true)}
+      onOpenNotifications={() => {
+        setNotificationsOpen(true)
+        void loadNotifications(false)
+      }}
       onOpenReport={() => openHazardReport('damaged_footpath')}
       onOpenAuth={handleOpenAuth}
       onSignOut={handleSignOut}
@@ -617,6 +699,17 @@ export function App() {
           onClose={() => setTrackerOpen(false)}
         />
       )}
+
+      <NotificationsDrawer
+        open={notificationsOpen}
+        notifications={notifications}
+        loading={notifLoading}
+        onClose={() => setNotificationsOpen(false)}
+        onRefresh={() => void loadNotifications(false)}
+        onOpenReport={handleOpenNotification}
+        onMarkAllRead={handleMarkAllRead}
+        onDismiss={handleDismissNotification}
+      />
 
       <AccessibilityDrawer
         open={a11yOpen}

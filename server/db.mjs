@@ -156,6 +156,20 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    submission_id TEXT,
+    reference_code TEXT NOT NULL,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    type TEXT NOT NULL,
+    status TEXT,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
@@ -165,6 +179,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_submission_photos_sub ON submission_photos(submission_id);
   CREATE INDEX IF NOT EXISTS idx_sub_history_sub ON submission_status_history(submission_id);
   CREATE INDEX IF NOT EXISTS idx_sub_responses_sub ON submission_responses(submission_id);
+  CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_notifications_code ON notifications(reference_code);
   CREATE INDEX IF NOT EXISTS idx_access_audits_created ON accessibility_audits(created_at);
 `)
 
@@ -439,6 +455,57 @@ for (const sub of allSubs) {
     sub.status,
     sub.updated_at,
   )
+}
+
+// Seed initial notifications for demo UX if table is empty
+const notifCount = db.prepare('SELECT COUNT(*) AS c FROM notifications').get().c
+if (notifCount === 0) {
+  const insNotif = db.prepare(
+    `INSERT INTO notifications (id, user_id, submission_id, reference_code, title, message, type, status, is_read, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+  )
+  const sub1 = db.prepare("SELECT id, updated_at FROM submissions WHERE id = 'sub-seed-1'").get()
+  const sub2 = db.prepare("SELECT id, created_at FROM submissions WHERE id = 'sub-seed-2'").get()
+  const sub4 = db.prepare("SELECT id, updated_at FROM submissions WHERE id = 'sub-seed-4'").get()
+  if (sub1) {
+    insNotif.run(
+      'ntf-seed-1',
+      DEMO_USER.id,
+      sub1.id,
+      'ACC-1041',
+      'ACC-1041 moved to In Progress',
+      'Facilities logged work order #4821 for the Oakridge north parking ramp lighting.',
+      'status_change',
+      'in_progress',
+      sub1.updated_at,
+    )
+  }
+  if (sub2) {
+    insNotif.run(
+      'ntf-seed-2',
+      DEMO_USER.id,
+      sub2.id,
+      'ACC-1042',
+      'Feedback ACC-1042 received',
+      'Your suggestion for a Thursday quiet hour at Harvest Fresh Co-op is Pending review.',
+      'status_change',
+      'pending',
+      sub2.created_at,
+    )
+  }
+  if (sub4) {
+    insNotif.run(
+      'ntf-seed-3',
+      DEMO_USER.id,
+      sub4.id,
+      'ACC-1044',
+      'ACC-1044 marked Resolved',
+      'Permanent ramp at Sunbeam Corner Cafe verified and accessibility score updated.',
+      'status_change',
+      'resolved',
+      sub4.updated_at,
+    )
+  }
 }
 
 cleanupExpiredRows()

@@ -2,6 +2,7 @@ import {
   Accessibility,
   AlertTriangle,
   Award,
+  Bell,
   ClipboardCheck,
   Compass,
   Home,
@@ -23,9 +24,11 @@ interface NavShellProps {
   onSelectTab: (tab: TabId) => void
   barrierCount: number
   activeA11yCount: number
+  unreadNotifications: number
   neighbourhood: string
   session: AuthSession | null
   onOpenA11y: () => void
+  onOpenNotifications: () => void
   onOpenReport: () => void
   onOpenAuth: (mode: 'login' | 'register') => void
   onSignOut: () => void
@@ -53,9 +56,11 @@ export function NavShell({
   onSelectTab,
   barrierCount,
   activeA11yCount,
+  unreadNotifications,
   neighbourhood,
   session,
   onOpenA11y,
+  onOpenNotifications,
   onOpenReport,
   onOpenAuth,
   onSignOut,
@@ -140,6 +145,20 @@ export function NavShell({
             >
               <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
               Report Barrier
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              aria-label={`Open notifications${unreadNotifications > 0 ? `, ${unreadNotifications} unread` : ''}`}
+              className="relative p-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)]/50 transition-colors cursor-pointer"
+            >
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              {unreadNotifications > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--bad)] text-white text-[10px] font-extrabold flex items-center justify-center ring-2 ring-[var(--surface)]">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                </span>
+              )}
             </button>
 
             <button
