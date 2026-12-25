@@ -1,4 +1,6 @@
 import type {
+  AdminOverviewStats,
+  AdminUserRecord,
   AuthAuditEvent,
   AuthSession,
   BackendHealth,
@@ -11,6 +13,14 @@ export const DEMO_ACCOUNT = {
   password: 'Accessly@2026',
   neighbourhood: 'Maplewood',
   role: 'Accessibility Advocate' as MemberRole,
+}
+
+export const DEMO_ADMIN_ACCOUNT = {
+  name: 'Jordan Hayes',
+  email: 'admin@accessly.org',
+  password: 'Admin@2026',
+  neighbourhood: 'Maplewood',
+  role: 'Administrator' as MemberRole,
 }
 
 const API_BASE = '/api'
@@ -162,6 +172,128 @@ export async function fetchAuthAuditLog(): Promise<AuthAuditEvent[]> {
     return []
   }
   return data.events
+}
+
+// =====================================================
+// ADMIN RBAC API CLIENT
+// =====================================================
+
+export async function fetchAdminOverview(): Promise<
+  { ok: true; stats: AdminOverviewStats } | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    stats?: AdminOverviewStats
+    error?: string
+  }>('/admin/overview', { method: 'GET' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.stats) {
+    return { ok: false, error: data?.error ?? 'Could not load admin overview.' }
+  }
+  return { ok: true, stats: data.stats }
+}
+
+export async function fetchAdminUsers(): Promise<
+  { ok: true; users: AdminUserRecord[] } | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    users?: AdminUserRecord[]
+    error?: string
+  }>('/admin/users', { method: 'GET' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !Array.isArray(data.users)) {
+    return { ok: false, error: data?.error ?? 'Could not load user directory.' }
+  }
+  return { ok: true, users: data.users }
+}
+
+export async function fetchAdminAuditLog(): Promise<
+  { ok: true; events: AuthAuditEvent[] } | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    events?: AuthAuditEvent[]
+    error?: string
+  }>('/admin/audit-log', { method: 'GET' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !Array.isArray(data.events)) {
+    return { ok: false, error: data?.error ?? 'Could not load audit log.' }
+  }
+  return { ok: true, events: data.events }
+}
+
+export async function adminToggleVerify(
+  userId: string,
+): Promise<{ ok: true; sourceVerified: boolean } | { ok: false; error: string }> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    sourceVerified?: boolean
+    error?: string
+  }>(`/admin/users/${encodeURIComponent(userId)}/verify`, { method: 'POST' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Failed to update verification status.' }
+  }
+  return { ok: true, sourceVerified: Boolean(data.sourceVerified) }
+}
+
+export async function adminUnlockUser(
+  userId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { status, data, networkError } = await apiRequest<{ ok: boolean; error?: string }>(
+    `/admin/users/${encodeURIComponent(userId)}/unlock`,
+    { method: 'POST' },
+  )
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Failed to unlock account.' }
+  }
+  return { ok: true }
+}
+
+export async function adminRevokeSessions(
+  userId: string,
+): Promise<{ ok: true; revoked: number } | { ok: false; error: string }> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    revoked?: number
+    error?: string
+  }>(`/admin/users/${encodeURIComponent(userId)}/revoke-sessions`, { method: 'POST' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Failed to revoke sessions.' }
+  }
+  return { ok: true, revoked: data.revoked ?? 0 }
+}
+
+export async function adminUpdateUserRole(
+  userId: string,
+  role: MemberRole,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { status, data, networkError } = await apiRequest<{ ok: boolean; error?: string }>(
+    `/admin/users/${encodeURIComponent(userId)}/role`,
+    { method: 'POST', body: JSON.stringify({ role }) },
+  )
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Failed to update user role.' }
+  }
+  return { ok: true }
+}
+
+export async function adminDeleteUser(
+  userId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { status, data, networkError } = await apiRequest<{ ok: boolean; error?: string }>(
+    `/admin/users/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  )
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Failed to delete user.' }
+  }
+  return { ok: true }
 }
 
 export interface PasswordStrength {

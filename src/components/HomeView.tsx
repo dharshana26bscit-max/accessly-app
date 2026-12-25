@@ -20,7 +20,13 @@ import {
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { FEATURE_META, NEIGHBOURHOODS } from '../data/seed'
-import type { AccessibilitySettings, AppState, FeatureKey, Place } from '../types'
+import type {
+  AccessibilitySettings,
+  AppState,
+  AuthSession,
+  FeatureKey,
+  Place,
+} from '../types'
 import { categoryTint } from '../utils/categoryTint'
 import { computePoints, getContributorLevel, scoreTone } from '../utils/scoring'
 import { CategoryIcon, FeatureIcon } from './Icons'
@@ -28,6 +34,7 @@ import { ScoreRing } from './ScoreRing'
 
 interface HomeViewProps {
   state: AppState
+  session: AuthSession | null
   onSelectNeighbourhood: (n: string) => void
   onUpdateSettings: (patch: Partial<AccessibilitySettings>) => void
   onOpenExploreWithFeature: (feature: FeatureKey | 'all') => void
@@ -60,6 +67,7 @@ const WEEKLY_BASE = [
 
 export function HomeView({
   state,
+  session,
   onSelectNeighbourhood,
   onUpdateSettings,
   onOpenExploreWithFeature,
@@ -152,11 +160,17 @@ export function HomeView({
           <div className="lg:col-span-7 space-y-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/14 backdrop-blur-sm border border-white/15 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-[#7de2d1]" aria-hidden="true" />
-              <span>Local Community Accessibility Hub</span>
+              <span>
+                {session
+                  ? `Member Dashboard · ${session.role}`
+                  : 'Local Community Accessibility Hub'}
+              </span>
             </div>
 
             <h1 className="text-3xl sm:text-4xl lg:text-[2.7rem] font-extrabold tracking-tight leading-[1.12]">
-              Make every block easier to navigate together.
+              {session
+                ? `Welcome back, ${session.name.split(' ')[0]}.`
+                : 'Make every block easier to navigate together.'}
             </h1>
 
             <p className="text-sm sm:text-base text-white/85 max-w-xl leading-relaxed">

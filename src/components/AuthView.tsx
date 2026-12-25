@@ -23,6 +23,7 @@ import { NEIGHBOURHOODS } from '../data/seed'
 import type { AuthSession, BackendHealth, MemberRole } from '../types'
 import {
   DEMO_ACCOUNT,
+  DEMO_ADMIN_ACCOUNT,
   checkBackendHealth,
   evaluatePasswordStrength,
   getCurrentSourceOrigin,
@@ -130,10 +131,11 @@ export function AuthView({
     setShowConfirm(false)
   }
 
-  const handleFillDemo = () => {
+  const handleFillDemo = (kind: 'user' | 'admin' = 'user') => {
+    const account = kind === 'admin' ? DEMO_ADMIN_ACCOUNT : DEMO_ACCOUNT
     setMode('login')
-    setLoginEmail(DEMO_ACCOUNT.email)
-    setLoginPassword(DEMO_ACCOUNT.password)
+    setLoginEmail(account.email)
+    setLoginPassword(account.password)
     setError(null)
   }
 
@@ -553,7 +555,7 @@ export function AuthView({
 
                     <button
                       type="button"
-                      onClick={handleFillDemo}
+                      onClick={() => handleFillDemo('user')}
                       className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
                     >
                       Use demo account
@@ -573,20 +575,32 @@ export function AuthView({
                     {!submitting && lockSeconds <= 0 && <ArrowRight className="w-4 h-4" />}
                   </button>
 
-                  {/* Demo helper box */}
-                  <div className="p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] flex items-center justify-between gap-3">
-                    <div className="min-w-0 text-[11px] leading-snug">
-                      <div className="font-bold text-[var(--text)]">Demo verified account</div>
-                      <div className="text-[var(--text-muted)] font-mono truncate mt-0.5">
-                        {DEMO_ACCOUNT.email} / {DEMO_ACCOUNT.password}
-                      </div>
-                    </div>
+                  {/* Demo helper boxes */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={handleFillDemo}
-                      className="px-2.5 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[11px] font-bold text-[var(--accent)] hover:border-[var(--accent)]/50 shrink-0 cursor-pointer"
+                      onClick={() => handleFillDemo('user')}
+                      className="p-3 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--accent)]/55 text-left transition-colors cursor-pointer"
                     >
-                      Fill
+                      <div className="text-[11px] font-extrabold text-[var(--accent)]">
+                        Fill User Demo
+                      </div>
+                      <div className="text-[10.5px] font-mono text-[var(--text-muted)] truncate mt-0.5">
+                        {DEMO_ACCOUNT.email}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFillDemo('admin')}
+                      className="p-3 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--text)]/45 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="text-[11px] font-extrabold text-[var(--text)] flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[var(--info)]" />
+                        Fill Admin Demo
+                      </div>
+                      <div className="text-[10.5px] font-mono text-[var(--text-muted)] truncate mt-0.5">
+                        {DEMO_ADMIN_ACCOUNT.email}
+                      </div>
                     </button>
                   </div>
                 </form>

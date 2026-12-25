@@ -25,9 +25,9 @@ npm run server   # Starts REST API + SQLite DB on http://127.0.0.1:3001
 npm run dev      # Starts Vite dev server with /api proxy
 ```
 
-Demo verified account (auto-seeded into `server/data/accessly.db`):
-- **Email:** `maya@accessly.org`
-- **Password:** `Accessly@2026`
+Demo verified accounts (auto-seeded into `server/data/accessly.db`):
+- **Member (User Dashboard):** `maya@accessly.org` / `Accessly@2026`
+- **Administrator (Admin Console):** `admin@accessly.org` / `Admin@2026`
 
 Build for production:
 

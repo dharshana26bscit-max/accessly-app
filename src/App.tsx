@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityDrawer } from './components/AccessibilityDrawer'
+import { AdminDashboardView } from './components/AdminDashboardView'
 import { AuditView } from './components/AuditView'
 import { AuthView } from './components/AuthView'
 import { CommunityView } from './components/CommunityView'
@@ -50,6 +51,7 @@ export function App() {
       if (existing) {
         setSession(existing)
         setAuthScreenOpen(false)
+        setActiveTab(existing.role === 'Administrator' ? 'admin' : 'home')
       }
       setAuthChecking(false)
     })
@@ -323,6 +325,22 @@ export function App() {
     showToast('Marked as resolved. Thanks for updating neighbours!')
   }
 
+  const handleReopenBarrier = (updateId: string) => {
+    setState((prev) => ({
+      ...prev,
+      updates: prev.updates.map((u) => (u.id === updateId ? { ...u, resolved: false } : u)),
+    }))
+    showToast('Barrier reopened for review')
+  }
+
+  const handleDeleteUpdate = (updateId: string) => {
+    setState((prev) => ({
+      ...prev,
+      updates: prev.updates.filter((u) => u.id !== updateId),
+    }))
+    showToast('Alert removed from community feed')
+  }
+
   const handleDeleteAudit = (auditId: string) => {
     setState((prev) => ({
       ...prev,
@@ -347,10 +365,12 @@ export function App() {
   const handleAuthenticated = (nextSession: AuthSession, isNewAccount: boolean) => {
     setSession(nextSession)
     setAuthScreenOpen(false)
-    setActiveTab('home')
+    setActiveTab(nextSession.role === 'Administrator' ? 'admin' : 'home')
     if (isNewAccount) {
       setState((prev) => ({ ...prev, neighbourhood: nextSession.neighbourhood }))
       showToast(`Welcome to Accessly, ${nextSession.name.split(' ')[0]}! Account verified.`)
+    } else if (nextSession.role === 'Administrator') {
+      showToast(`Admin console unlocked for ${nextSession.name}`)
     } else {
       showToast(`Signed in as ${nextSession.name}`)
     }
@@ -418,9 +438,23 @@ export function App() {
       onOpenAuth={handleOpenAuth}
       onSignOut={handleSignOut}
     >
+      {activeTab === 'admin' && session?.role === 'Administrator' && (
+        <AdminDashboardView
+          session={session}
+          state={state}
+          onResolveBarrier={handleResolveBarrier}
+          onReopenBarrier={handleReopenBarrier}
+          onDeleteUpdate={handleDeleteUpdate}
+          onOpenPlace={(p) => setOpenPlaceId(p.id)}
+          onOpenUserDashboard={() => setActiveTab('home')}
+          onNotify={showToast}
+        />
+      )}
+
       {activeTab === 'home' && (
         <HomeView
           state={state}
+          session={session}
           onSelectNeighbourhood={(n) => setState((prev) => ({ ...prev, neighbourhood: n }))}
           onUpdateSettings={handleUpdateSettings}
           onOpenExploreWithFeature={handleOpenExploreWithFeature}

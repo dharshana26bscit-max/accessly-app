@@ -8,6 +8,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  Shield,
   ShieldCheck,
   Users,
   X,
@@ -30,13 +31,20 @@ interface NavShellProps {
   children: React.ReactNode
 }
 
-const NAV_ITEMS: { id: TabId; label: string; shortLabel: string; icon: typeof Home }[] = [
+const BASE_NAV_ITEMS: { id: TabId; label: string; shortLabel: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
   { id: 'explore', label: 'Explore', shortLabel: 'Explore', icon: Compass },
   { id: 'audit', label: 'Check-In', shortLabel: 'Check-In', icon: ClipboardCheck },
   { id: 'community', label: 'Community', shortLabel: 'Feed', icon: Users },
   { id: 'progress', label: 'Progress', shortLabel: 'Saved', icon: Award },
 ]
+
+const ADMIN_NAV_ITEM = {
+  id: 'admin' as TabId,
+  label: 'Admin',
+  shortLabel: 'Admin',
+  icon: Shield,
+}
 
 export function NavShell({
   activeTab,
@@ -53,6 +61,8 @@ export function NavShell({
 }: NavShellProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
+  const isAdmin = session?.role === 'Administrator'
+  const navItems = isAdmin ? [ADMIN_NAV_ITEM, ...BASE_NAV_ITEMS] : BASE_NAV_ITEMS
 
   const navigate = (tab: TabId) => {
     onSelectTab(tab)
@@ -93,7 +103,7 @@ export function NavShell({
             aria-label="Primary navigation"
             className="hidden md:flex items-center gap-1 p-1 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)]"
           >
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            {navItems.map(({ id, label, icon: Icon }) => {
               const active = activeTab === id
               return (
                 <button
@@ -175,11 +185,30 @@ export function NavShell({
                     <div className="px-3 py-2.5 border-b border-[var(--border)] mb-1">
                       <div className="text-sm font-extrabold truncate">{session.name}</div>
                       <div className="text-[11px] text-[var(--text-muted)] truncate">{session.email}</div>
-                      <div className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-bold">
-                        <ShieldCheck className="w-3 h-3" />
-                        Source verified
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-bold">
+                          <ShieldCheck className="w-3 h-3" />
+                          Verified
+                        </span>
+                        {isAdmin && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0f172a] text-[#7de2d1] text-[10px] font-extrabold">
+                            <Shield className="w-3 h-3" />
+                            Admin
+                          </span>
+                        )}
                       </div>
                     </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => navigate('admin')}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                      >
+                        <Shield className="w-4 h-4 text-[var(--info)]" />
+                        Admin Console
+                      </button>
+                    )}
                     <button
                       type="button"
                       role="menuitem"
@@ -232,7 +261,7 @@ export function NavShell({
         {menuOpen && (
           <div className="md:hidden border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 animate-fade-in shadow-lg">
             <nav aria-label="Mobile menu" className="grid grid-cols-1 gap-1">
-              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              {navItems.map(({ id, label, icon: Icon }) => {
                 const active = activeTab === id
                 return (
                   <button
@@ -356,8 +385,8 @@ export function NavShell({
         aria-label="Mobile bottom navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--surface)]/95 backdrop-blur-lg border-t border-[var(--border)] safe-pb"
       >
-        <div className="grid grid-cols-5 max-w-lg mx-auto px-1 pt-2">
-          {NAV_ITEMS.map(({ id, shortLabel, icon: Icon }) => {
+        <div className={`grid ${isAdmin ? 'grid-cols-6' : 'grid-cols-5'} max-w-lg mx-auto px-1 pt-2`}>
+          {navItems.map(({ id, shortLabel, icon: Icon }) => {
             const active = activeTab === id
             return (
               <button

@@ -1,6 +1,11 @@
-export type TabId = 'home' | 'explore' | 'audit' | 'community' | 'progress'
+export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'community' | 'progress'
 
-export type MemberRole = 'Resident' | 'Accessibility Advocate' | 'Caregiver' | 'Local Venue'
+export type MemberRole =
+  | 'Resident'
+  | 'Accessibility Advocate'
+  | 'Caregiver'
+  | 'Local Venue'
+  | 'Administrator'
 
 export interface AuthUser {
   id: string
@@ -34,9 +39,38 @@ export interface AuthSession {
 
 export interface AuthAuditEvent {
   id: number
+  user_id?: string | null
+  email?: string
   event: string
   origin: string
   created_at: string
+}
+
+export interface AdminUserRecord {
+  id: string
+  name: string
+  email: string
+  neighbourhood: string
+  role: MemberRole
+  sourceVerified: boolean
+  verifiedAt?: string | null
+  authSource: string
+  failedAttempts: number
+  lockedUntil: number | null
+  activeSessions: number
+  createdAt: string
+}
+
+export interface AdminOverviewStats {
+  totalUsers: number
+  verifiedUsers: number
+  lockedUsers: number
+  activeSessions: number
+  auditEventsCount: number
+  pendingCodes: number
+  dbFile: string
+  byRole: { role: string; count: number }[]
+  byNeighbourhood: { neighbourhood: string; count: number }[]
 }
 
 export interface BackendHealth {

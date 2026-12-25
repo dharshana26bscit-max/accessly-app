@@ -19,6 +19,15 @@ export const DEMO_USER = {
   role: 'Accessibility Advocate',
 }
 
+export const DEMO_ADMIN = {
+  id: 'usr-demo-admin',
+  name: 'Jordan Hayes',
+  email: 'admin@accessly.org',
+  password: 'Admin@2026',
+  neighbourhood: 'Maplewood',
+  role: 'Administrator',
+}
+
 mkdirSync(dirname(DB_PATH), { recursive: true })
 
 export const db = new DatabaseSync(DB_PATH)
@@ -101,15 +110,14 @@ export function logAuthEvent({ userId = null, email, event, origin }) {
   ).run(userId, email.toLowerCase(), event, origin, new Date().toISOString())
 }
 
-// Seed the demo verified account if missing
-export function seedDemoAccount(defaultOrigin = 'http://localhost:5173') {
+function seedUserIfMissing(account, defaultOrigin) {
   const existing = db
     .prepare('SELECT id FROM users WHERE email = ?')
-    .get(DEMO_USER.email)
+    .get(account.email)
   if (existing) return
 
   const saltHex = generateHex(16)
-  const passwordHash = hashPassword(DEMO_USER.password, saltHex, PBKDF2_ITERATIONS)
+  const passwordHash = hashPassword(account.password, saltHex, PBKDF2_ITERATIONS)
   const now = new Date().toISOString()
 
   db.prepare(
@@ -117,11 +125,11 @@ export function seedDemoAccount(defaultOrigin = 'http://localhost:5173') {
       (id, name, email, neighbourhood, role, password_hash, salt_hex, iterations, source_verified, verified_at, auth_source, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
   ).run(
-    DEMO_USER.id,
-    DEMO_USER.name,
-    DEMO_USER.email,
-    DEMO_USER.neighbourhood,
-    DEMO_USER.role,
+    account.id,
+    account.name,
+    account.email,
+    account.neighbourhood,
+    account.role,
     passwordHash,
     saltHex,
     PBKDF2_ITERATIONS,
@@ -131,11 +139,17 @@ export function seedDemoAccount(defaultOrigin = 'http://localhost:5173') {
   )
 
   logAuthEvent({
-    userId: DEMO_USER.id,
-    email: DEMO_USER.email,
-    event: 'ACCOUNT_SEEDED',
+    userId: account.id,
+    email: account.email,
+    event: account.role === 'Administrator' ? 'ADMIN_ACCOUNT_SEEDED' : 'ACCOUNT_SEEDED',
     origin: defaultOrigin,
   })
+}
+
+// Seed default demo user and administrator accounts if missing
+export function seedDemoAccount(defaultOrigin = 'http://localhost:5173') {
+  seedUserIfMissing(DEMO_USER, defaultOrigin)
+  seedUserIfMissing(DEMO_ADMIN, defaultOrigin)
 }
 
 export function cleanupExpiredRows() {

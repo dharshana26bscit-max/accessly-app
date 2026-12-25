@@ -28,7 +28,21 @@ const ALLOWED_ROLES = new Set([
   'Caregiver',
   'Local Venue',
 ])
+const ALL_ADMIN_ASSIGNABLE_ROLES = new Set([...ALLOWED_ROLES, 'Administrator'])
 const ALLOWED_AREAS = new Set(['Maplewood', 'Riverside', 'Oakridge'])
+
+function requireAdmin(req, res) {
+  const row = lookupActiveSession(req)
+  if (!row) {
+    sendJson(res, 401, { ok: false, error: 'Authentication required' })
+    return null
+  }
+  if (row.role !== 'Administrator') {
+    sendJson(res, 403, { ok: false, error: 'Administrator privileges required' })
+    return null
+  }
+  return row
+}
 
 function getRequestOrigin(req) {
   const origin = req.headers.origin
@@ -45,7 +59,7 @@ function setSecurityHeaders(res, reqOrigin) {
     res.setHeader('Access-Control-Allow-Origin', reqOrigin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
     res.setHeader('Vary', 'Origin')
   }
 }
@@ -513,6 +527,248 @@ const server = createServer(async (req, res) => {
       return
     }
 
+    // =====================================================
+    // ADMIN-ONLY RBAC ENDPOINTS
+    // =====================================================
+
+    // 8. Admin overview stats from SQLite
+    if (req.method === 'GET' && pathname === '/api/admin/overview') {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+
+      const now = Date.now()
+      const totalUsers = db.prepare('SELECT COUNT(*) AS count FROM users').get().count
+      const verifiedUsers = db
+        .prepare('SELECT COUNT(*) AS count FROM users WHERE source_verified = 1')
+        .get().count
+      const lockedUsers = db
+        .prepare('SELECT COUNT(*) AS count FROM users WHERE locked_until IS NOT NULL AND locked_until > ?')
+        .get(now).count
+      const activeSessions = db
+        .prepare('SELECT COUNT(*) AS count FROM sessions WHERE expires_at > ?')
+        .get(now).count
+      const auditEventsCount = db
+        .prepare('SELECT COUNT(*) AS count FROM auth_audit_log')
+        .get().count
+      const pendingCodes = db
+        .prepare('SELECT COUNT(*) AS count FROM verification_codes WHERE used = 0 AND expires_at > ?')
+        .get(now).count
+
+      const byRole = db
+        .prepare('SELECT role, COUNT(*) AS count FROM users GROUP BY role ORDER BY count DESC')
+        .all()
+      const byNeighbourhood = db
+        .prepare(
+          'SELECT neighbourhood, COUNT(*) AS count FROM users GROUP BY neighbourhood ORDER BY count DESC',
+        )
+        .all()
+
+      sendJson(res, 200, {
+        ok: true,
+        stats: {
+          totalUsers,
+          verifiedUsers,
+          lockedUsers,
+          activeSessions,
+          auditEventsCount,
+          pendingCodes,
+          dbFile: 'server/data/accessly.db',
+          byRole,
+          byNeighbourhood,
+        },
+      })
+      return
+    }
+
+    // 9. Admin list all users (sanitized - never returns hashes or salts)
+    if (req.method === 'GET' && pathname === '/api/admin/users') {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+
+      const now = Date.now()
+      const users = db
+        .prepare(
+          `SELECT u.id, u.name, u.email, u.neighbourhood, u.role, u.source_verified,
+                  u.verified_at, u.auth_source, u.failed_attempts, u.locked_until, u.created_at,
+                  (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS active_sessions
+           FROM users u
+           ORDER BY u.created_at DESC`,
+        )
+        .all(now)
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          neighbourhood: u.neighbourhood,
+          role: u.role,
+          sourceVerified: Boolean(u.source_verified),
+          verifiedAt: u.verified_at,
+          authSource: u.auth_source,
+          failedAttempts: u.failed_attempts,
+          lockedUntil: u.locked_until && u.locked_until > now ? u.locked_until : null,
+          activeSessions: u.active_sessions,
+          createdAt: u.created_at,
+        }))
+
+      sendJson(res, 200, { ok: true, users })
+      return
+    }
+
+    // 10. Admin global security audit log
+    if (req.method === 'GET' && pathname === '/api/admin/audit-log') {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+
+      const events = db
+        .prepare(
+          `SELECT id, user_id, email, event, origin, created_at
+           FROM auth_audit_log
+           ORDER BY id DESC LIMIT 40`,
+        )
+        .all()
+
+      sendJson(res, 200, { ok: true, events })
+      return
+    }
+
+    // 11. Admin toggle user verification
+    const verifyMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/verify$/)
+    if (req.method === 'POST' && verifyMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(verifyMatch[1])
+      const target = db.prepare('SELECT id, email, source_verified FROM users WHERE id = ?').get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'User not found' })
+        return
+      }
+      const nextVerified = target.source_verified ? 0 : 1
+      db.prepare('UPDATE users SET source_verified = ?, verified_at = ? WHERE id = ?').run(
+        nextVerified,
+        nextVerified ? new Date().toISOString() : null,
+        targetId,
+      )
+      logAuthEvent({
+        userId: target.id,
+        email: target.email,
+        event: nextVerified ? 'ADMIN_USER_VERIFIED' : 'ADMIN_USER_UNVERIFIED',
+        origin,
+      })
+      sendJson(res, 200, { ok: true, sourceVerified: Boolean(nextVerified) })
+      return
+    }
+
+    // 12. Admin unlock locked account
+    const unlockMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/unlock$/)
+    if (req.method === 'POST' && unlockMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(unlockMatch[1])
+      const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'User not found' })
+        return
+      }
+      db.prepare('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?').run(
+        targetId,
+      )
+      logAuthEvent({
+        userId: target.id,
+        email: target.email,
+        event: 'ADMIN_ACCOUNT_UNLOCKED',
+        origin,
+      })
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // 13. Admin revoke active sessions for a user
+    const revokeMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/revoke-sessions$/)
+    if (req.method === 'POST' && revokeMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(revokeMatch[1])
+      const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'User not found' })
+        return
+      }
+      const result = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId)
+      logAuthEvent({
+        userId: target.id,
+        email: target.email,
+        event: 'ADMIN_SESSIONS_REVOKED',
+        origin,
+      })
+      sendJson(res, 200, { ok: true, revoked: result.changes })
+      return
+    }
+
+    // 14. Admin update user role
+    const roleMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/role$/)
+    if (req.method === 'POST' && roleMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(roleMatch[1])
+      const body = await readJsonBody(req)
+      const nextRole = String(body.role || '')
+
+      if (!ALL_ADMIN_ASSIGNABLE_ROLES.has(nextRole)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid role specified' })
+        return
+      }
+      if (targetId === admin.user_id && nextRole !== 'Administrator') {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'You cannot remove Administrator role from your own active account.',
+        })
+        return
+      }
+      const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'User not found' })
+        return
+      }
+      db.prepare('UPDATE users SET role = ? WHERE id = ?').run(nextRole, targetId)
+      logAuthEvent({
+        userId: target.id,
+        email: target.email,
+        event: 'ADMIN_ROLE_UPDATED',
+        origin,
+      })
+      sendJson(res, 200, { ok: true, role: nextRole })
+      return
+    }
+
+    // 15. Admin delete user
+    const deleteMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/)
+    if (req.method === 'DELETE' && deleteMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(deleteMatch[1])
+      if (targetId === admin.user_id) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'You cannot delete your own active administrator account.',
+        })
+        return
+      }
+      const target = db.prepare('SELECT id, email FROM users WHERE id = ?').get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'User not found' })
+        return
+      }
+      db.prepare('DELETE FROM users WHERE id = ?').run(targetId)
+      logAuthEvent({
+        userId: target.id,
+        email: target.email,
+        event: 'ADMIN_USER_DELETED',
+        origin,
+      })
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
     sendJson(res, 404, { ok: false, error: 'Endpoint not found' })
   } catch (err) {
     if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
@@ -531,7 +787,8 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[Accessly API] Listening on http://${HOST}:${PORT}`)
   console.log(`[Accessly DB]  SQLite database ready at ${DB_PATH}`)
-  console.log(`[Accessly Auth] Seeded demo user: maya@accessly.org / Accessly@2026`)
+  console.log(`[Accessly Auth] Seeded user:  maya@accessly.org / Accessly@2026`)
+  console.log(`[Accessly Auth] Seeded admin: admin@accessly.org / Admin@2026`)
 })
 
 function shutdown() {
