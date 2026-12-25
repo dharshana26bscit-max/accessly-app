@@ -6,10 +6,13 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Globe,
+  Lock,
   MapPin,
   MessageSquareText,
   Search,
   Send,
+  ShieldCheck,
   Square,
   Trash2,
   X,
@@ -30,7 +33,9 @@ import {
   SUBMISSION_STATUS_OPTIONS,
   adminBulkDeleteSubmissions,
   adminBulkUpdateStatus,
+  adminDeleteResponse,
   adminDeleteSubmission,
+  adminPostResponse,
   adminUpdateSubmissionStatus,
   deleteAuditFromDb,
   exportSubmissionsCsv,
@@ -82,6 +87,7 @@ export function AdminReportsPanel({
   // Draft edits & expansion
   const [draftStatuses, setDraftStatuses] = useState<Record<string, SubmissionStatus>>({})
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({})
+  const [draftVisibility, setDraftVisibility] = useState<Record<string, 'public' | 'internal'>>({})
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<string[]>([])
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -204,15 +210,48 @@ export function AdminReportsPanel({
 
   const handleSingleSave = async (item: AccessibilitySubmission) => {
     const statusVal = draftStatuses[item.id] ?? item.status
-    const noteVal = draftNotes[item.id] ?? item.adminNote ?? ''
+    const noteVal = (draftNotes[item.id] ?? '').trim()
+    const visibility = draftVisibility[item.id] ?? 'public'
     setBusyId(item.id)
     try {
-      const res = await adminUpdateSubmissionStatus(item.id, {
-        status: statusVal,
-        adminNote: noteVal,
-      })
+      if (noteVal.length >= 3) {
+        const res = await adminPostResponse(item.id, {
+          body: noteVal,
+          visibility,
+          status: statusVal,
+        })
+        if (res.ok) {
+          setDraftNotes((prev) => ({ ...prev, [item.id]: '' }))
+          onNotify(
+            `${visibility === 'internal' ? 'Internal note saved' : 'Response posted'} (${item.referenceCode} → ${STATUS_META[statusVal].label})`,
+          )
+          await onReload()
+        } else {
+          onNotify(res.error)
+        }
+      } else {
+        const res = await adminUpdateSubmissionStatus(item.id, {
+          status: statusVal,
+          adminNote: item.adminNote ?? '',
+        })
+        if (res.ok) {
+          onNotify(`Updated ${item.referenceCode} to ${STATUS_META[statusVal].label}`)
+          await onReload()
+        } else {
+          onNotify(res.error)
+        }
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleDeleteResponse = async (submissionId: string, responseId: string) => {
+    setBusyId(submissionId)
+    try {
+      const res = await adminDeleteResponse(responseId)
       if (res.ok) {
-        onNotify(`Updated ${item.referenceCode} to ${STATUS_META[statusVal].label}`)
+        onNotify('Response removed')
         await onReload()
       } else {
         onNotify(res.error)
@@ -607,12 +646,14 @@ export function AdminReportsPanel({
             <div className="space-y-3">
               {filtered.map((item) => {
                 const statusVal = draftStatuses[item.id] ?? item.status
-                const noteVal = draftNotes[item.id] ?? item.adminNote ?? ''
+                const noteVal = draftNotes[item.id] ?? ''
+                const visibilityVal = draftVisibility[item.id] ?? 'public'
                 const sevMeta = SEVERITY_META[item.severity]
                 const stMeta = STATUS_META[item.status]
                 const selected = selectedIds.includes(item.id)
                 const busy = busyId === item.id
                 const histOpen = expandedHistoryIds.includes(item.id)
+                const responses = item.responses ?? []
 
                 return (
                   <article
@@ -774,22 +815,121 @@ export function AdminReportsPanel({
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor={`adm-note-${item.id}`}
-                          className="block text-[11px] font-bold text-[var(--text-muted)]"
-                        >
-                          Official admin response (visible to community)
-                        </label>
+                      {/* Existing Response Thread (Public Replies + Internal Admin Notes) */}
+                      {responses.length > 0 && (
+                        <div className="space-y-2 pb-1">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-subtle)]">
+                            Responses & Notes ({responses.length})
+                          </div>
+                          {responses.map((resp) => {
+                            const isInternal = resp.visibility === 'internal'
+                            return (
+                              <div
+                                key={resp.id}
+                                className={`p-3 rounded-xl border text-xs space-y-1 ${
+                                  isInternal
+                                    ? 'bg-[var(--warn-soft)]/55 border-[var(--warn)]/35'
+                                    : 'bg-[var(--surface)] border-[var(--accent)]/30'
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                                        isInternal
+                                          ? 'bg-[var(--warn-soft)] text-[var(--warn)]'
+                                          : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                      }`}
+                                    >
+                                      {isInternal ? (
+                                        <Lock className="w-2.5 h-2.5" />
+                                      ) : (
+                                        <ShieldCheck className="w-2.5 h-2.5" />
+                                      )}
+                                      {isInternal ? 'Internal Note' : 'Public Reply'}
+                                    </span>
+                                    <span className="font-bold text-[var(--text)]">
+                                      {resp.authorName}
+                                    </span>
+                                    <span className="text-[10.5px] text-[var(--text-subtle)]">
+                                      {formatRelativeDate(resp.createdAt)}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleDeleteResponse(item.id, resp.id)}
+                                    aria-label="Delete response"
+                                    className="p-1 rounded-lg text-[var(--text-subtle)] hover:text-[var(--bad)] hover:bg-[var(--bad-soft)] cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <p className="text-[var(--text)] leading-relaxed">{resp.body}</p>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`adm-note-${item.id}`}
+                            className="text-[11px] font-bold text-[var(--text-muted)]"
+                          >
+                            Add a response or internal note
+                          </label>
+                          <div
+                            role="group"
+                            aria-label="Response visibility"
+                            className="inline-flex p-0.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-[10.5px] font-bold"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={visibilityVal === 'public'}
+                              onClick={() =>
+                                setDraftVisibility((prev) => ({ ...prev, [item.id]: 'public' }))
+                              }
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                                visibilityVal === 'public'
+                                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                  : 'text-[var(--text-subtle)]'
+                              }`}
+                            >
+                              <Globe className="w-3 h-3" />
+                              Public
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={visibilityVal === 'internal'}
+                              onClick={() =>
+                                setDraftVisibility((prev) => ({ ...prev, [item.id]: 'internal' }))
+                              }
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                                visibilityVal === 'internal'
+                                  ? 'bg-[var(--warn-soft)] text-[var(--warn)]'
+                                  : 'text-[var(--text-subtle)]'
+                              }`}
+                            >
+                              <Lock className="w-3 h-3" />
+                              Internal
+                            </button>
+                          </div>
+                        </div>
                         <textarea
                           id={`adm-note-${item.id}`}
                           rows={2}
-                          maxLength={600}
+                          maxLength={1000}
                           value={noteVal}
                           onChange={(e) =>
                             setDraftNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
                           }
-                          placeholder="Share action taken, work order ID, or rejection reason..."
+                          placeholder={
+                            visibilityVal === 'internal'
+                              ? 'Add a private note visible only to administrators...'
+                              : 'Write a follow-up update visible to the reporter & community...'
+                          }
                           className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-medium resize-none focus:border-[var(--accent)] focus:outline-none"
                         />
                         {/* One-click canned replies */}
@@ -863,7 +1003,13 @@ export function AdminReportsPanel({
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer disabled:opacity-60"
                         >
                           <Send className="w-3.5 h-3.5" />
-                          {busy ? 'Saving...' : 'Save Update'}
+                          {busy
+                            ? 'Saving...'
+                            : noteVal.trim().length >= 3
+                              ? visibilityVal === 'internal'
+                                ? 'Save Status & Internal Note'
+                                : 'Post Reply & Update'
+                              : 'Update Status'}
                         </button>
                       </div>
 

@@ -128,6 +128,18 @@ db.exec(`
     FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS submission_responses (
+    id TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL,
+    admin_id TEXT,
+    author_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    visibility TEXT NOT NULL DEFAULT 'public',
+    status_at_time TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS accessibility_audits (
     id TEXT PRIMARY KEY,
     user_id TEXT,
@@ -152,6 +164,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_submissions_area ON submissions(neighbourhood);
   CREATE INDEX IF NOT EXISTS idx_submission_photos_sub ON submission_photos(submission_id);
   CREATE INDEX IF NOT EXISTS idx_sub_history_sub ON submission_status_history(submission_id);
+  CREATE INDEX IF NOT EXISTS idx_sub_responses_sub ON submission_responses(submission_id);
   CREATE INDEX IF NOT EXISTS idx_access_audits_created ON accessibility_audits(created_at);
 `)
 
@@ -407,6 +420,25 @@ for (const sub of allSubs) {
   } else if (sub.status === 'rejected') {
     insertHist.run(sub.id, 'rejected', sub.admin_note || 'Report reviewed and rejected.', 'Jordan Hayes (Admin)', sub.updated_at)
   }
+}
+
+// Backfill existing admin_note fields into submission_responses if none exist yet
+const countResp = db.prepare('SELECT COUNT(*) AS c FROM submission_responses WHERE submission_id = ?')
+const insertResp = db.prepare(
+  `INSERT INTO submission_responses (id, submission_id, admin_id, author_name, body, visibility, status_at_time, created_at)
+   VALUES (?, ?, ?, ?, ?, 'public', ?, ?)`,
+)
+for (const sub of allSubs) {
+  if (!sub.admin_note || countResp.get(sub.id).c > 0) continue
+  insertResp.run(
+    `rsp-seed-${sub.id}`,
+    sub.id,
+    DEMO_ADMIN.id,
+    `${DEMO_ADMIN.name} (Admin)`,
+    sub.admin_note,
+    sub.status,
+    sub.updated_at,
+  )
 }
 
 cleanupExpiredRows()

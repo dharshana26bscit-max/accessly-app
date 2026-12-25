@@ -105,8 +105,48 @@ function getSubmissionHistory(submissionId) {
     }))
 }
 
+function getSubmissionResponses(submissionId, includeInternal = false) {
+  const querySql = includeInternal
+    ? `SELECT id, submission_id, author_name, body, visibility, status_at_time, created_at
+       FROM submission_responses
+       WHERE submission_id = ?
+       ORDER BY created_at ASC`
+    : `SELECT id, submission_id, author_name, body, visibility, status_at_time, created_at
+       FROM submission_responses
+       WHERE submission_id = ? AND visibility = 'public'
+       ORDER BY created_at ASC`
+
+  return db
+    .prepare(querySql)
+    .all(submissionId)
+    .map((r) => ({
+      id: r.id,
+      submissionId: r.submission_id,
+      authorName: r.author_name,
+      body: r.body,
+      visibility: r.visibility,
+      statusAtTime: r.status_at_time,
+      createdAt: r.created_at,
+    }))
+}
+
+function syncLatestPublicAdminNote(submissionId) {
+  const latest = db
+    .prepare(
+      `SELECT body FROM submission_responses
+       WHERE submission_id = ? AND visibility = 'public'
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(submissionId)
+  db.prepare('UPDATE submissions SET admin_note = ? WHERE id = ?').run(
+    latest ? latest.body : null,
+    submissionId,
+  )
+}
+
 function toSubmissionDto(row, includeEmail = false, includeHistory = false) {
   const photos = getSubmissionPhotos(row)
+  const responses = getSubmissionResponses(row.id, includeEmail)
   return {
     id: row.id,
     referenceCode: row.reference_code,
@@ -127,6 +167,7 @@ function toSubmissionDto(row, includeEmail = false, includeHistory = false) {
     longitude: typeof row.longitude === 'number' ? row.longitude : null,
     photoData: photos[0]?.dataUrl ?? row.photo_data ?? null,
     photos,
+    responses,
     ...(includeHistory ? { history: getSubmissionHistory(row.id) } : {}),
     status: row.status,
     adminNote: row.admin_note,
@@ -1339,6 +1380,123 @@ const server = createServer(async (req, res) => {
       })
 
       const updated = db.prepare('SELECT * FROM submissions WHERE id = ?').get(targetId)
+      sendJson(res, 200, { ok: true, submission: toSubmissionDto(updated, true, true) })
+      return
+    }
+
+    // 20b. Admin post official response (public OR internal note) with optional atomic status update
+    const respCreateMatch = pathname.match(/^\/api\/admin\/submissions\/([^/]+)\/responses$/)
+    if (req.method === 'POST' && respCreateMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(respCreateMatch[1])
+      const body = await readJsonBody(req)
+      const message = typeof body.body === 'string' ? body.body.trim() : ''
+      const visibility = body.visibility === 'internal' ? 'internal' : 'public'
+      const requestedStatus =
+        typeof body.status === 'string' && body.status.length > 0 ? body.status : null
+
+      if (message.length < 3 || message.length > 1000) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Response message must be between 3 and 1,000 characters.',
+        })
+        return
+      }
+      if (requestedStatus && !ALLOWED_SUB_STATUSES.has(requestedStatus)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid status specified.' })
+        return
+      }
+
+      const target = db
+        .prepare('SELECT id, status FROM submissions WHERE id = ?')
+        .get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'Submission not found' })
+        return
+      }
+
+      const nextStatus = requestedStatus ?? target.status
+      const nowIso = new Date().toISOString()
+      const respId = `rsp-${generateHex(8)}`
+      const actorName = `${admin.name} (Admin)`
+
+      db.prepare(
+        `INSERT INTO submission_responses (id, submission_id, admin_id, author_name, body, visibility, status_at_time, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(respId, targetId, admin.user_id, actorName, message, visibility, nextStatus, nowIso)
+
+      if (visibility === 'public') {
+        db.prepare(
+          'UPDATE submissions SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?',
+        ).run(nextStatus, message, nowIso, targetId)
+      } else {
+        db.prepare('UPDATE submissions SET status = ?, updated_at = ? WHERE id = ?').run(
+          nextStatus,
+          nowIso,
+          targetId,
+        )
+      }
+
+      if (requestedStatus && requestedStatus !== target.status) {
+        db.prepare(
+          `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).run(
+          targetId,
+          nextStatus,
+          visibility === 'public'
+            ? message
+            : `Status updated to ${nextStatus.replace('_', ' ')} (internal note saved).`,
+          actorName,
+          nowIso,
+        )
+      } else if (visibility === 'public') {
+        db.prepare(
+          `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).run(targetId, nextStatus, `Official response: ${message}`, actorName, nowIso)
+      }
+
+      logAuthEvent({
+        userId: admin.user_id,
+        email: admin.email,
+        event:
+          visibility === 'internal'
+            ? 'ADMIN_INTERNAL_NOTE_ADDED'
+            : 'ADMIN_RESPONSE_POSTED',
+        origin,
+      })
+
+      const updated = db.prepare('SELECT * FROM submissions WHERE id = ?').get(targetId)
+      sendJson(res, 201, { ok: true, submission: toSubmissionDto(updated, true, true) })
+      return
+    }
+
+    // 20c. Admin delete an individual response / internal note
+    const respDelMatch = pathname.match(/^\/api\/admin\/responses\/([^/]+)$/)
+    if (req.method === 'DELETE' && respDelMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const respId = decodeURIComponent(respDelMatch[1])
+      const existing = db
+        .prepare('SELECT id, submission_id FROM submission_responses WHERE id = ?')
+        .get(respId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Response not found' })
+        return
+      }
+      db.prepare('DELETE FROM submission_responses WHERE id = ?').run(respId)
+      syncLatestPublicAdminNote(existing.submission_id)
+      const updated = db
+        .prepare('SELECT * FROM submissions WHERE id = ?')
+        .get(existing.submission_id)
+      logAuthEvent({
+        userId: admin.user_id,
+        email: admin.email,
+        event: 'ADMIN_RESPONSE_DELETED',
+        origin,
+      })
       sendJson(res, 200, { ok: true, submission: toSubmissionDto(updated, true, true) })
       return
     }

@@ -22,6 +22,16 @@ export interface SubmissionStatusEvent {
   createdAt: string
 }
 
+export interface SubmissionResponse {
+  id: string
+  submissionId: string
+  authorName: string
+  body: string
+  visibility: 'public' | 'internal'
+  statusAtTime: SubmissionStatus
+  createdAt: string
+}
+
 export interface AccessibilitySubmission {
   id: string
   referenceCode: string
@@ -42,6 +52,7 @@ export interface AccessibilitySubmission {
   longitude?: number | null
   photoData?: string | null
   photos?: SubmissionPhoto[]
+  responses?: SubmissionResponse[]
   history?: SubmissionStatusEvent[]
   status: SubmissionStatus
   adminNote: string | null

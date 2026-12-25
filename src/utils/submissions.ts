@@ -309,6 +309,50 @@ export async function adminUpdateSubmissionStatus(
   return { ok: true, submission: data.submission }
 }
 
+export async function adminPostResponse(
+  submissionId: string,
+  payload: {
+    body: string
+    visibility: 'public' | 'internal'
+    status?: SubmissionStatus
+  },
+): Promise<
+  { ok: true; submission: AccessibilitySubmission } | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    submission?: AccessibilitySubmission
+    error?: string
+  }>(`/admin/submissions/${encodeURIComponent(submissionId)}/responses`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.submission) {
+    return { ok: false, error: data?.error ?? 'Could not post response.' }
+  }
+  return { ok: true, submission: data.submission }
+}
+
+export async function adminDeleteResponse(
+  responseId: string,
+): Promise<
+  { ok: true; submission: AccessibilitySubmission } | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    submission?: AccessibilitySubmission
+    error?: string
+  }>(`/admin/responses/${encodeURIComponent(responseId)}`, {
+    method: 'DELETE',
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.submission) {
+    return { ok: false, error: data?.error ?? 'Could not delete response.' }
+  }
+  return { ok: true, submission: data.submission }
+}
+
 export async function adminBulkUpdateStatus(
   ids: string[],
   status: SubmissionStatus,

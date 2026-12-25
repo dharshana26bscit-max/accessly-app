@@ -212,17 +212,42 @@ export function ReportTrackerPanel({
           {/* 3-Step Visual Status Stepper */}
           <StatusStepper status={submission.status} />
 
-          {/* Official Admin Response */}
-          {submission.adminNote && (
-            <div className="p-3.5 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--accent)]">
+          {/* Official Admin Responses Thread (public responses only) */}
+          {submission.responses && submission.responses.length > 0 ? (
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--accent)]">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Latest Official Response
+                Official Admin Responses ({submission.responses.length})
               </div>
-              <p className="text-xs sm:text-sm text-[var(--text)] leading-relaxed">
-                {submission.adminNote}
-              </p>
+              {submission.responses.map((resp) => (
+                <div
+                  key={resp.id}
+                  className="p-3.5 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 space-y-1"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-extrabold text-[var(--accent)]">{resp.authorName}</span>
+                    <span className="text-[var(--text-subtle)] font-medium">
+                      {formatRelativeDate(resp.createdAt)}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-[var(--text)] leading-relaxed">
+                    {resp.body}
+                  </p>
+                </div>
+              ))}
             </div>
+          ) : (
+            submission.adminNote && (
+              <div className="p-3.5 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--accent)]">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Latest Official Response
+                </div>
+                <p className="text-xs sm:text-sm text-[var(--text)] leading-relaxed">
+                  {submission.adminNote}
+                </p>
+              </div>
+            )
           )}
 
           {/* Description & Photos */}
