@@ -87,7 +87,25 @@ function getSubmissionPhotos(row) {
   return []
 }
 
-function toSubmissionDto(row, includeEmail = false) {
+function getSubmissionHistory(submissionId) {
+  return db
+    .prepare(
+      `SELECT id, status, note, actor_name, created_at
+       FROM submission_status_history
+       WHERE submission_id = ?
+       ORDER BY id ASC`,
+    )
+    .all(submissionId)
+    .map((h) => ({
+      id: h.id,
+      status: h.status,
+      note: h.note ?? '',
+      actorName: h.actor_name,
+      createdAt: h.created_at,
+    }))
+}
+
+function toSubmissionDto(row, includeEmail = false, includeHistory = false) {
   const photos = getSubmissionPhotos(row)
   return {
     id: row.id,
@@ -109,6 +127,7 @@ function toSubmissionDto(row, includeEmail = false) {
     longitude: typeof row.longitude === 'number' ? row.longitude : null,
     photoData: photos[0]?.dataUrl ?? row.photo_data ?? null,
     photos,
+    ...(includeHistory ? { history: getSubmissionHistory(row.id) } : {}),
     status: row.status,
     adminNote: row.admin_note,
     upvotes: row.upvotes,
@@ -1093,6 +1112,16 @@ const server = createServer(async (req, res) => {
         })
       }
 
+      db.prepare(
+        `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
+         VALUES (?, 'open', ?, ?, ?)`,
+      ).run(
+        id,
+        'Report received and saved to the Accessly database.',
+        authorName,
+        nowIso,
+      )
+
       logAuthEvent({
         userId: activeUser ? activeUser.user_id : null,
         email: authorEmail || 'guest@accessly.local',
@@ -1103,7 +1132,28 @@ const server = createServer(async (req, res) => {
       const created = db.prepare('SELECT * FROM submissions WHERE id = ?').get(id)
       sendJson(res, 201, {
         ok: true,
-        submission: toSubmissionDto(created, Boolean(activeUser)),
+        submission: toSubmissionDto(created, Boolean(activeUser), true),
+      })
+      return
+    }
+
+    // 17b. Track a specific submission by reference code (ACC-XXXX) with timeline history
+    const trackMatch = pathname.match(/^\/api\/submissions\/track\/([^/]+)$/)
+    if (req.method === 'GET' && trackMatch) {
+      const code = decodeURIComponent(trackMatch[1]).trim().toUpperCase()
+      const row = db
+        .prepare('SELECT * FROM submissions WHERE UPPER(reference_code) = ?')
+        .get(code)
+      if (!row) {
+        sendJson(res, 404, {
+          ok: false,
+          error: `No report found matching reference code "${code}". Check the code and try again.`,
+        })
+        return
+      }
+      sendJson(res, 200, {
+        ok: true,
+        submission: toSubmissionDto(row, false, true),
       })
       return
     }
@@ -1168,6 +1218,17 @@ const server = createServer(async (req, res) => {
         'UPDATE submissions SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?',
       ).run(nextStatus, adminNote || null, nowIso, targetId)
 
+      db.prepare(
+        `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(
+        targetId,
+        nextStatus,
+        adminNote || `Status updated to ${nextStatus.replace('_', ' ')}.`,
+        `${admin.name} (Admin)`,
+        nowIso,
+      )
+
       logAuthEvent({
         userId: admin.user_id,
         email: admin.email,
@@ -1176,7 +1237,7 @@ const server = createServer(async (req, res) => {
       })
 
       const updated = db.prepare('SELECT * FROM submissions WHERE id = ?').get(targetId)
-      sendJson(res, 200, { ok: true, submission: toSubmissionDto(updated, true) })
+      sendJson(res, 200, { ok: true, submission: toSubmissionDto(updated, true, true) })
       return
     }
 

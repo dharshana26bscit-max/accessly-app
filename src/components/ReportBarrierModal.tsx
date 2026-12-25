@@ -32,6 +32,7 @@ interface ReportBarrierModalProps {
   initialSubtype?: IssueSubtype
   onClose: () => void
   onSubmitted: (submission: AccessibilitySubmission) => void
+  onTrackCode?: (code: string) => void
 }
 
 const SUBTYPE_CARDS: {
@@ -67,6 +68,7 @@ export function ReportBarrierModal({
   initialSubtype = 'damaged_footpath',
   onClose,
   onSubmitted,
+  onTrackCode,
 }: ReportBarrierModalProps) {
   const validArea = defaultNeighbourhood === 'All Areas' ? 'Maplewood' : defaultNeighbourhood
 
@@ -257,13 +259,28 @@ export function ReportBarrierModal({
               compact
             />
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full py-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-extrabold cursor-pointer"
-            >
-              Done
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {onTrackCode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = receipt.referenceCode
+                    onClose()
+                    onTrackCode(code)
+                  }}
+                  className="py-3.5 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-muted)] text-sm font-extrabold text-[var(--accent)] hover:border-[var(--accent)] cursor-pointer"
+                >
+                  Track Status
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="py-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-extrabold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>

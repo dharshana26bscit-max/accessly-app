@@ -37,6 +37,7 @@ interface FeedbackViewProps {
   defaultNeighbourhood: string
   initialType?: SubmissionType
   onNotify: (msg: string) => void
+  onTrackCode?: (code?: string) => void
 }
 
 type BoardTab = 'all' | 'complaint' | 'feedback' | 'mine'
@@ -46,6 +47,7 @@ export function FeedbackView({
   defaultNeighbourhood,
   initialType = 'feedback',
   onNotify,
+  onTrackCode,
 }: FeedbackViewProps) {
   const validDefaultArea =
     defaultNeighbourhood === 'All Areas' ? 'Maplewood' : defaultNeighbourhood
@@ -225,15 +227,27 @@ export function FeedbackView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void refreshBoard()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold hover:border-[var(--accent)]/50 transition-colors cursor-pointer self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {onTrackCode && (
+            <button
+              type="button"
+              onClick={() => onTrackCode('')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-extrabold cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" />
+              Track Status
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void refreshBoard()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold hover:border-[var(--accent)]/50 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </header>
 
       {/* Summary Metrics */}
@@ -316,6 +330,15 @@ export function FeedbackView({
                 </strong>
                 . You can track status and admin replies on the board.
               </p>
+              {onTrackCode && (
+                <button
+                  type="button"
+                  onClick={() => onTrackCode(lastSubmitted.referenceCode)}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--accent)] hover:underline pt-0.5 cursor-pointer"
+                >
+                  Open Status Timeline →
+                </button>
+              )}
             </div>
           )}
 

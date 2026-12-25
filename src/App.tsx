@@ -11,6 +11,7 @@ import { NavShell } from './components/NavShell'
 import { PlaceDetailModal } from './components/PlaceDetailModal'
 import { ProgressView } from './components/ProgressView'
 import { ReportBarrierModal } from './components/ReportBarrierModal'
+import { ReportTrackerModal } from './components/ReportTracker'
 import { Toast } from './components/Toast'
 import { FEATURE_META, INITIAL_STATE } from './data/seed'
 import type {
@@ -53,6 +54,9 @@ export function App() {
   const [reportOpen, setReportOpen] = useState(false)
   const [reportSubtype, setReportSubtype] = useState<IssueSubtype>('damaged_footpath')
   const [reportKey, setReportKey] = useState(0)
+  const [trackerOpen, setTrackerOpen] = useState(false)
+  const [trackerCode, setTrackerCode] = useState('')
+  const [trackerKey, setTrackerKey] = useState(0)
   const [a11yOpen, setA11yOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -294,6 +298,12 @@ export function App() {
     return newRecord
   }
 
+  const openTracker = (code = '') => {
+    setTrackerCode(code)
+    setTrackerKey((k) => k + 1)
+    setTrackerOpen(true)
+  }
+
   const openHazardReport = (subtype: IssueSubtype = 'damaged_footpath') => {
     setReportSubtype(subtype)
     setReportKey((k) => k + 1)
@@ -530,6 +540,7 @@ export function App() {
           defaultNeighbourhood={state.neighbourhood}
           initialType={feedbackType}
           onNotify={showToast}
+          onTrackCode={openTracker}
         />
       )}
 
@@ -551,6 +562,7 @@ export function App() {
           onOpenPlaceById={(id) => {
             if (state.places.some((p) => p.id === id)) setOpenPlaceId(id)
           }}
+          onTrackCode={openTracker}
           onNotify={showToast}
         />
       )}
@@ -570,6 +582,7 @@ export function App() {
           }}
           onOpenAuth={handleOpenAuth}
           onSignOut={handleSignOut}
+          onTrackCode={openTracker}
         />
       )}
 
@@ -592,6 +605,16 @@ export function App() {
           initialSubtype={reportSubtype}
           onClose={() => setReportOpen(false)}
           onSubmitted={handleHazardSubmitted}
+          onTrackCode={openTracker}
+        />
+      )}
+
+      {trackerOpen && (
+        <ReportTrackerModal
+          key={trackerKey}
+          open={trackerOpen}
+          initialCode={trackerCode}
+          onClose={() => setTrackerOpen(false)}
         />
       )}
 

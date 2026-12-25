@@ -50,6 +50,7 @@ interface CommunityViewProps {
   onOpenReport: () => void
   onOpenFeedback: () => void
   onOpenPlaceById: (placeId: string) => void
+  onTrackCode?: (code?: string) => void
   onNotify: (msg: string) => void
 }
 
@@ -108,6 +109,7 @@ export function CommunityView({
   onOpenReport,
   onOpenFeedback,
   onOpenPlaceById,
+  onTrackCode,
   onNotify,
 }: CommunityViewProps) {
   const [submissions, setSubmissions] = useState<AccessibilitySubmission[]>([])
@@ -573,6 +575,16 @@ export function CommunityView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onTrackCode && (
+            <button
+              type="button"
+              onClick={() => onTrackCode('')}
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold hover:border-[var(--accent)]/50 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-[var(--accent)]" />
+              Track Code
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void loadData()}
@@ -1168,6 +1180,15 @@ export function CommunityView({
                               >
                                 <ThumbsUp className="w-3.5 h-3.5" />
                                 {upvoted ? 'Supported' : 'Support'} ({item.upvotes})
+                              </button>
+                            )}
+                            {item.submissionRef && onTrackCode && (
+                              <button
+                                type="button"
+                                onClick={() => onTrackCode(item.refCode)}
+                                className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                              >
+                                Track status
                               </button>
                             )}
                             {item.placeId && (

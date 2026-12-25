@@ -118,6 +118,16 @@ db.exec(`
     FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS submission_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    submission_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    note TEXT,
+    actor_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS accessibility_audits (
     id TEXT PRIMARY KEY,
     user_id TEXT,
@@ -141,6 +151,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_submissions_type ON submissions(type);
   CREATE INDEX IF NOT EXISTS idx_submissions_area ON submissions(neighbourhood);
   CREATE INDEX IF NOT EXISTS idx_submission_photos_sub ON submission_photos(submission_id);
+  CREATE INDEX IF NOT EXISTS idx_sub_history_sub ON submission_status_history(submission_id);
   CREATE INDEX IF NOT EXISTS idx_access_audits_created ON accessibility_audits(created_at);
 `)
 
@@ -358,4 +369,28 @@ db.prepare(
   `UPDATE submissions SET issue_subtype = 'blocked_pathway', obstruction_tags = ?
    WHERE id = 'sub-seed-3' AND issue_subtype IS NULL`,
 ).run(JSON.stringify(['Parked vehicle', 'Wheelchair impassable']))
+
+// Seed initial status timeline history for any submission missing entries
+const allSubs = db
+  .prepare('SELECT id, author_name, status, admin_note, created_at, updated_at FROM submissions')
+  .all()
+const countHist = db.prepare('SELECT COUNT(*) AS c FROM submission_status_history WHERE submission_id = ?')
+const insertHist = db.prepare(
+  `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
+   VALUES (?, ?, ?, ?, ?)`,
+)
+for (const sub of allSubs) {
+  if (countHist.get(sub.id).c > 0) continue
+  insertHist.run(sub.id, 'open', 'Report received and saved to Accessly database.', sub.author_name, sub.created_at)
+  if (sub.status === 'in_review') {
+    insertHist.run(sub.id, 'in_review', sub.admin_note || 'Assigned for administrator review.', 'Jordan Hayes (Admin)', sub.updated_at)
+  } else if (sub.status === 'resolved') {
+    const midTime = new Date(
+      Math.round((new Date(sub.created_at).getTime() + new Date(sub.updated_at).getTime()) / 2),
+    ).toISOString()
+    insertHist.run(sub.id, 'in_review', 'Reviewed and verified by community team.', 'Jordan Hayes (Admin)', midTime)
+    insertHist.run(sub.id, 'resolved', sub.admin_note || 'Marked as resolved.', 'Jordan Hayes (Admin)', sub.updated_at)
+  }
+}
+
 cleanupExpiredRows()

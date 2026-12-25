@@ -14,6 +14,14 @@ export interface SubmissionPhoto {
   caption: string
 }
 
+export interface SubmissionStatusEvent {
+  id: number
+  status: SubmissionStatus
+  note: string
+  actorName: string
+  createdAt: string
+}
+
 export interface AccessibilitySubmission {
   id: string
   referenceCode: string
@@ -34,6 +42,7 @@ export interface AccessibilitySubmission {
   longitude?: number | null
   photoData?: string | null
   photos?: SubmissionPhoto[]
+  history?: SubmissionStatusEvent[]
   status: SubmissionStatus
   adminNote: string | null
   upvotes: number

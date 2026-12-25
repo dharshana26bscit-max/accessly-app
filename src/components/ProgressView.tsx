@@ -22,6 +22,7 @@ import {
 import { useEffect, useState } from 'react'
 import type {
   AccessibilitySettings,
+  AccessibilitySubmission,
   AppState,
   AuthAuditEvent,
   AuthSession,
@@ -40,7 +41,13 @@ import {
   scoreTone,
 } from '../utils/scoring'
 import { categoryTint } from '../utils/categoryTint'
+import {
+  STATUS_META,
+  fetchSubmissions,
+  formatRelativeDate,
+} from '../utils/submissions'
 import { CategoryIcon } from './Icons'
+import { ReportTrackerPanel } from './ReportTracker'
 
 interface ProgressViewProps {
   state: AppState
@@ -53,6 +60,7 @@ interface ProgressViewProps {
   onStartAudit: () => void
   onOpenAuth: (mode: 'login' | 'register') => void
   onSignOut: () => void
+  onTrackCode: (code: string) => void
 }
 
 function BadgeGlyph({ icon }: { icon: BadgeDef['icon'] }) {
@@ -83,18 +91,26 @@ export function ProgressView({
   onStartAudit,
   onOpenAuth,
   onSignOut,
+  onTrackCode,
 }: ProgressViewProps) {
-  const [section, setSection] = useState<'audits' | 'saved' | 'badges' | 'settings'>('audits')
+  const [section, setSection] = useState<'track' | 'audits' | 'saved' | 'badges' | 'settings'>('track')
   const [confirmReset, setConfirmReset] = useState(false)
   const [auditEvents, setAuditEvents] = useState<AuthAuditEvent[]>([])
+  const [myReports, setMyReports] = useState<AccessibilitySubmission[]>([])
+  const [trackerCode, setTrackerCode] = useState('')
 
   useEffect(() => {
     if (!session) {
       return
     }
     let active = true
-    void fetchAuthAuditLog().then((events) => {
-      if (active) setAuditEvents(events)
+    void Promise.all([
+      fetchAuthAuditLog(),
+      fetchSubmissions({ mine: true }),
+    ]).then(([events, mineRes]) => {
+      if (!active) return
+      setAuditEvents(events)
+      if (mineRes.ok) setMyReports(mineRes.submissions)
     })
     return () => {
       active = false
@@ -257,6 +273,7 @@ export function ProgressView({
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" role="tablist" aria-label="Progress sections">
         {(
           [
+            { id: 'track', label: `Track Reports${session ? ` (${myReports.length})` : ''}` },
             { id: 'audits', label: `History (${state.audits.length})` },
             { id: 'saved', label: `Saved (${savedPlaces.length})` },
             { id: 'badges', label: `Badges (${unlockedCount})` },
@@ -282,6 +299,66 @@ export function ProgressView({
           )
         })}
       </div>
+
+      {/* Track Submitted Reports */}
+      {section === 'track' && (
+        <section className="space-y-4 animate-fade-in">
+          {session && myReports.length > 0 && (
+            <div className="app-card rounded-[1.75rem] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold">Your submitted reports</h2>
+                <span className="text-xs font-bold text-[var(--text-subtle)]">
+                  Tap any row to inspect timeline
+                </span>
+              </div>
+              <div className="space-y-2">
+                {myReports.map((rep) => {
+                  const st = STATUS_META[rep.status]
+                  return (
+                    <button
+                      key={rep.id}
+                      type="button"
+                      onClick={() => {
+                        setTrackerCode(rep.referenceCode)
+                        onTrackCode(rep.referenceCode)
+                      }}
+                      className="w-full p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] hover:border-[var(--accent)]/50 transition-colors flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] font-extrabold px-2 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)]">
+                            {rep.referenceCode}
+                          </span>
+                          <span className="text-sm font-extrabold truncate">{rep.title}</span>
+                        </div>
+                        <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
+                          {rep.location} · Updated {formatRelativeDate(rep.updatedAt)}
+                        </p>
+                      </div>
+                      <span
+                        className="text-[11px] font-extrabold px-2.5 py-1 rounded-full shrink-0"
+                        style={{ backgroundColor: st.bg, color: st.color }}
+                      >
+                        {st.label}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="app-card rounded-[1.75rem] p-5 space-y-3">
+            <div>
+              <h2 className="text-base font-extrabold">Look up report by reference code</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Enter any tracking code (`ACC-XXXX`) to see its live status and admin response history.
+              </p>
+            </div>
+            <ReportTrackerPanel key={trackerCode || 'default'} initialCode={trackerCode} />
+          </div>
+        </section>
+      )}
 
       {/* Audit History */}
       {section === 'audits' && (

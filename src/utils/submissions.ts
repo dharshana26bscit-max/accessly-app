@@ -201,6 +201,53 @@ export async function createSubmission(payload: {
   return { ok: true, submission: data.submission }
 }
 
+export async function trackSubmissionByCode(
+  code: string,
+): Promise<
+  { ok: true; submission: AccessibilitySubmission } | { ok: false; error: string }
+> {
+  const cleaned = code.trim().toUpperCase()
+  if (!cleaned) {
+    return { ok: false, error: 'Enter a tracking code like ACC-1041.' }
+  }
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    submission?: AccessibilitySubmission
+    error?: string
+  }>(`/submissions/track/${encodeURIComponent(cleaned)}`, { method: 'GET' })
+
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.submission) {
+    return { ok: false, error: data?.error ?? `No report found for "${cleaned}".` }
+  }
+  saveRecentTrackingCode(data.submission.referenceCode)
+  return { ok: true, submission: data.submission }
+}
+
+const RECENT_CODES_KEY = 'accessly_recent_track_codes_v1'
+
+export function loadRecentTrackingCodes(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_CODES_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((c) => typeof c === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function saveRecentTrackingCode(code: string): void {
+  try {
+    const clean = code.trim().toUpperCase()
+    if (!clean) return
+    const next = [clean, ...loadRecentTrackingCodes().filter((c) => c !== clean)].slice(0, 6)
+    localStorage.setItem(RECENT_CODES_KEY, JSON.stringify(next))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export async function upvoteSubmission(
   id: string,
 ): Promise<{ ok: true; upvotes: number } | { ok: false; error: string }> {
