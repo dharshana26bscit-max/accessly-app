@@ -23,13 +23,14 @@ import type {
   Severity,
   TabId,
 } from './types'
-import { clearSession, ensureSeedUser, loadValidSession } from './utils/auth'
+import { fetchCurrentSession, logoutFromBackend } from './utils/auth'
 import { clearState, loadState, saveState } from './utils/storage'
 
 export function App() {
   const [state, setState] = useState<AppState>(() => loadState())
-  const [session, setSession] = useState<AuthSession | null>(() => loadValidSession())
-  const [authScreenOpen, setAuthScreenOpen] = useState<boolean>(() => !loadValidSession())
+  const [session, setSession] = useState<AuthSession | null>(null)
+  const [authChecking, setAuthChecking] = useState(true)
+  const [authScreenOpen, setAuthScreenOpen] = useState(true)
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [activeTab, setActiveTab] = useState<TabId>('home')
   const [exploreFeature, setExploreFeature] = useState<FeatureKey | 'all'>('all')
@@ -41,9 +42,20 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
 
-  // Seed default hashed demo account once on startup
+  // Restore HttpOnly SQLite session from backend API on startup
   useEffect(() => {
-    void ensureSeedUser()
+    let active = true
+    void fetchCurrentSession().then((existing) => {
+      if (!active) return
+      if (existing) {
+        setSession(existing)
+        setAuthScreenOpen(false)
+      }
+      setAuthChecking(false)
+    })
+    return () => {
+      active = false
+    }
   }, [])
 
   // Persist offline to localStorage
@@ -345,11 +357,11 @@ export function App() {
   }
 
   const handleSignOut = () => {
-    clearSession()
+    void logoutFromBackend()
     setSession(null)
     setAuthMode('login')
     setAuthScreenOpen(true)
-    showToast('Signed out safely')
+    showToast('Signed out & session revoked')
   }
 
   const authorLabel = session ? session.name : 'You'
@@ -358,6 +370,14 @@ export function App() {
     clearState()
     setState(INITIAL_STATE)
     showToast('Demo data restored')
+  }
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--text-muted)] text-sm font-bold">
+        Checking session with Accessly backend...
+      </div>
+    )
   }
 
   if (authScreenOpen) {

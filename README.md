@@ -11,10 +11,23 @@
 
 ## Getting Started
 
+Run the frontend and the Node.js + SQLite backend together:
+
 ```bash
 npm install
-npm run dev
+npm run dev:full
 ```
+
+Or run them separately in two terminals:
+
+```bash
+npm run server   # Starts REST API + SQLite DB on http://127.0.0.1:3001
+npm run dev      # Starts Vite dev server with /api proxy
+```
+
+Demo verified account (auto-seeded into `server/data/accessly.db`):
+- **Email:** `maya@accessly.org`
+- **Password:** `Accessly@2026`
 
 Build for production:
 
@@ -23,4 +36,4 @@ npm run build
 npm run lint
 ```
 
-> **Note:** All data persists offline in browser `localStorage`. No backend is required.
+> **Note:** User accounts, OTP verification codes, `HttpOnly` sessions, lockout counters, and auth audit logs persist in SQLite (`server/data/accessly.db`). Neighbourhood place audits and display preferences stay saved locally in `localStorage`. Email delivery for 6-digit registration codes is simulated (returned in the UI and printed in the server terminal) because no SMTP provider is configured.

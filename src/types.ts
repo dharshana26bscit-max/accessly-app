@@ -18,7 +18,6 @@ export interface AuthUser {
 }
 
 export interface AuthSession {
-  token: string
   nonce: string
   userId: string
   email: string
@@ -30,6 +29,23 @@ export interface AuthSession {
   issuedAt: number
   expiresAt: number
   rememberMe: boolean
+  backend?: 'sqlite'
+}
+
+export interface AuthAuditEvent {
+  id: number
+  event: string
+  origin: string
+  created_at: string
+}
+
+export interface BackendHealth {
+  ok: boolean
+  database: string
+  dbFile: string
+  usersCount: number
+  sessionsCount: number
+  serverTime: string
 }
 
 export type FeatureKey =

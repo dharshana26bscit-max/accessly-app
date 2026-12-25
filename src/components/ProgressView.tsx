@@ -19,15 +19,20 @@ import {
   Type,
   ZapOff,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type {
   AccessibilitySettings,
   AppState,
+  AuthAuditEvent,
   AuthSession,
   BadgeDef,
   Place,
 } from '../types'
-import { formatSessionExpiry, getInitials } from '../utils/auth'
+import {
+  fetchAuthAuditLog,
+  formatSessionExpiry,
+  getInitials,
+} from '../utils/auth'
 import {
   computeBadges,
   computePoints,
@@ -81,6 +86,20 @@ export function ProgressView({
 }: ProgressViewProps) {
   const [section, setSection] = useState<'audits' | 'saved' | 'badges' | 'settings'>('audits')
   const [confirmReset, setConfirmReset] = useState(false)
+  const [auditEvents, setAuditEvents] = useState<AuthAuditEvent[]>([])
+
+  useEffect(() => {
+    if (!session) {
+      return
+    }
+    let active = true
+    void fetchAuthAuditLog().then((events) => {
+      if (active) setAuditEvents(events)
+    })
+    return () => {
+      active = false
+    }
+  }, [session])
 
   const points = computePoints(state)
   const level = getContributorLevel(points)
@@ -100,39 +119,67 @@ export function ProgressView({
       </header>
 
       {/* Account & Source Authentication Status */}
-      <section className="app-card rounded-[1.75rem] p-5">
+      <section className="app-card rounded-[1.75rem] p-5 space-y-4">
         {session ? (
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center font-extrabold text-sm shrink-0">
-                {getInitials(session.name)}
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-extrabold truncate">{session.name}</h2>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-extrabold">
-                    <ShieldCheck className="w-3 h-3" />
-                    Source Verified
-                  </span>
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center font-extrabold text-sm shrink-0">
+                  {getInitials(session.name)}
                 </div>
-                <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                  {session.email} · {session.role} · Session {formatSessionExpiry(session.expiresAt)}
-                </p>
-                <p className="text-[11px] font-mono text-[var(--text-subtle)] truncate mt-0.5">
-                  Origin: {session.sourceOrigin} · Nonce: {session.nonce.slice(0, 10)}…
-                </p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-extrabold truncate">{session.name}</h2>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-extrabold">
+                      <ShieldCheck className="w-3 h-3" />
+                      SQLite Verified
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                    {session.email} · {session.role} · Session {formatSessionExpiry(session.expiresAt)}
+                  </p>
+                  <p className="text-[11px] font-mono text-[var(--text-subtle)] truncate mt-0.5">
+                    Origin: {session.sourceOrigin} · Nonce: {session.nonce.slice(0, 10)}…
+                  </p>
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold text-[var(--bad)] hover:bg-[var(--bad-soft)] transition-colors cursor-pointer shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold text-[var(--bad)] hover:bg-[var(--bad-soft)] transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
-          </div>
+            {auditEvents.length > 0 && (
+              <div className="pt-3 border-t border-[var(--border)]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-subtle)] mb-2">
+                  Recent Database Security Log
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {auditEvents.slice(0, 4).map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface-muted)] text-[11px]"
+                    >
+                      <span className="font-bold text-[var(--text)] truncate">
+                        {ev.event.replaceAll('_', ' ')}
+                      </span>
+                      <span className="text-[var(--text-subtle)] shrink-0">
+                        {new Date(ev.created_at).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>

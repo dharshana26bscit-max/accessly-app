@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Database,
   Eye,
   EyeOff,
   Fingerprint,
@@ -19,17 +20,15 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { NEIGHBOURHOODS } from '../data/seed'
-import type { AuthSession, MemberRole } from '../types'
+import type { AuthSession, BackendHealth, MemberRole } from '../types'
 import {
   DEMO_ACCOUNT,
-  authenticateUser,
-  createSession,
-  emailExists,
+  checkBackendHealth,
   evaluatePasswordStrength,
-  generateVerificationCode,
   getCurrentSourceOrigin,
-  getLockoutRemainingSeconds,
-  registerUser,
+  loginWithBackend,
+  registerWithBackend,
+  requestVerificationCode,
 } from '../utils/auth'
 
 interface AuthViewProps {
@@ -85,9 +84,24 @@ export function AuthView({
   const [codeInput, setCodeInput] = useState('')
   const [codeExpirySeconds, setCodeExpirySeconds] = useState(0)
   const [resendMessage, setResendMessage] = useState<string | null>(null)
+  const [health, setHealth] = useState<BackendHealth | null>(null)
+  const [healthChecked, setHealthChecked] = useState(false)
 
   const origin = useMemo(() => getCurrentSourceOrigin(), [])
   const strength = useMemo(() => evaluatePasswordStrength(regPassword), [regPassword])
+
+  // Check backend & SQLite database health
+  useEffect(() => {
+    let active = true
+    void checkBackendHealth().then((result) => {
+      if (!active) return
+      setHealth(result)
+      setHealthChecked(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Lockout countdown timer
   useEffect(() => {
@@ -114,9 +128,6 @@ export function AuthView({
     setResendMessage(null)
     setShowPassword(false)
     setShowConfirm(false)
-    if (next === 'login' && loginEmail) {
-      setLockSeconds(getLockoutRemainingSeconds(loginEmail))
-    }
   }
 
   const handleFillDemo = () => {
@@ -124,7 +135,6 @@ export function AuthView({
     setLoginEmail(DEMO_ACCOUNT.email)
     setLoginPassword(DEMO_ACCOUNT.password)
     setError(null)
-    setLockSeconds(getLockoutRemainingSeconds(DEMO_ACCOUNT.email))
   }
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -142,28 +152,36 @@ export function AuthView({
 
     setSubmitting(true)
     try {
-      const result = await authenticateUser(loginEmail, loginPassword)
+      const result = await loginWithBackend(loginEmail, loginPassword, rememberMe)
       if (!result.ok) {
         setError(result.error)
         if (result.lockedSeconds) setLockSeconds(result.lockedSeconds)
         return
       }
-      const session = createSession(result.user, rememberMe)
-      onAuthenticated(session, false)
+      onAuthenticated(result.session, false)
     } finally {
       setSubmitting(false)
     }
   }
 
-  const issueVerificationCode = () => {
-    const code = generateVerificationCode()
-    setGeneratedCode(code)
-    setCodeInput('')
-    setCodeExpirySeconds(180)
-    return code
+  const requestCodeFromServer = async () => {
+    setSubmitting(true)
+    try {
+      const result = await requestVerificationCode(regEmail)
+      if (!result.ok) {
+        setError(result.error)
+        return false
+      }
+      setGeneratedCode(result.demoCode)
+      setCodeInput('')
+      setCodeExpirySeconds(result.expiresInSeconds)
+      return true
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  const handleStartRegistration = (e: React.FormEvent) => {
+  const handleStartRegistration = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     setResendMessage(null)
@@ -176,10 +194,6 @@ export function AuthView({
       setError('Please enter a valid email address.')
       return
     }
-    if (emailExists(regEmail)) {
-      setError('An account with this email already exists. Switch to Sign In to continue.')
-      return
-    }
     if (strength.score < 2) {
       setError('Choose a stronger password (at least 8 characters with mixed letters and numbers).')
       return
@@ -189,12 +203,12 @@ export function AuthView({
       return
     }
     if (!acceptedTerms) {
-      setError('Please confirm that your account is stored locally on this device.')
+      setError('Please confirm that you understand how your account is stored in the database.')
       return
     }
 
-    issueVerificationCode()
-    setRegStep(2)
+    const ok = await requestCodeFromServer()
+    if (ok) setRegStep(2)
   }
 
   const handleVerifyAndCreate = async (e: React.FormEvent) => {
@@ -207,27 +221,26 @@ export function AuthView({
       setError('This verification code expired. Tap "Send new code" to generate a fresh one.')
       return
     }
-    if (cleaned.length !== 6 || cleaned !== generatedCode) {
-      setError('That 6-digit verification code does not match. Check the code shown above.')
+    if (cleaned.length !== 6) {
+      setError('Please enter the 6-digit verification code.')
       return
     }
 
     setSubmitting(true)
     try {
-      const result = await registerUser({
+      const result = await registerWithBackend({
         name: fullName,
         email: regEmail,
         password: regPassword,
         neighbourhood,
         role,
-        sourceVerified: true,
+        code: cleaned,
       })
       if (!result.ok) {
         setError(result.error)
         return
       }
-      const session = createSession(result.user, true)
-      onAuthenticated(session, true)
+      onAuthenticated(result.session, true)
     } finally {
       setSubmitting(false)
     }
@@ -326,18 +339,18 @@ export function AuthView({
               <div className="space-y-3 pt-3">
                 <TrustRow
                   icon={<KeyRound className="w-4 h-4 text-[#7de2d1]" />}
-                  title="PBKDF2-SHA-256 Password Hashing"
-                  desc="Random 128-bit salt per account with 100,000 iterations via the Web Crypto API. Plaintext passwords are never saved."
+                  title="Server-Side PBKDF2-SHA-256 Hashing"
+                  desc="Passwords are salted and hashed on the Node.js API server (100,000 iterations) and compared with timingSafeEqual."
+                />
+                <TrustRow
+                  icon={<Database className="w-4 h-4 text-[#7de2d1]" />}
+                  title="Persistent SQLite Database"
+                  desc="Users, verified OTP codes, active sessions, lockouts, and security audit logs persist in server/data/accessly.db."
                 />
                 <TrustRow
                   icon={<Fingerprint className="w-4 h-4 text-[#7de2d1]" />}
-                  title="Origin-Bound Session Tokens"
-                  desc={`Sessions include a cryptographic nonce locked to ${origin} to prevent tampered or cross-source replays.`}
-                />
-                <TrustRow
-                  icon={<CheckCircle2 className="w-4 h-4 text-[#7de2d1]" />}
-                  title="6-Digit Source Verification"
-                  desc="New accounts verify a fresh one-time code before earning Verified Contributor status on the community feed."
+                  title="HttpOnly Origin-Bound Sessions"
+                  desc={`Sessions are stored as HttpOnly cookies with cryptographic nonces tied to ${origin}.`}
                 />
               </div>
             </div>
@@ -345,7 +358,7 @@ export function AuthView({
             <div className="relative mt-8 pt-5 border-t border-white/15 flex items-center justify-between gap-4 text-xs text-white/80">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <Lock className="w-3.5 h-3.5 text-[#7de2d1]" />
-                Local-only prototype · Zero tracking
+                {health ? `SQLite connected · ${health.usersCount} users` : 'Waiting for API server'}
               </span>
               <span className="font-mono text-[11px] px-2.5 py-1 rounded-full bg-black/20 truncate max-w-[200px]">
                 {origin}
@@ -385,6 +398,35 @@ export function AuthView({
                       : 'Enter the 6-digit source verification code to activate your account.'}
                 </p>
               </div>
+
+              {/* Live Backend Connection Indicator */}
+              {healthChecked && (
+                <div
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[11px] font-bold border ${
+                    health
+                      ? 'bg-[var(--good-soft)] text-[var(--good)] border-transparent'
+                      : 'bg-[var(--warn-soft)] text-[var(--warn)] border-transparent'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Database className="w-3.5 h-3.5 shrink-0" />
+                    {health
+                      ? `Backend connected · SQLite (${health.usersCount} accounts)`
+                      : 'Backend offline — run npm run dev:full'}
+                  </span>
+                  {!health && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void checkBackendHealth().then(setHealth)
+                      }}
+                      className="underline cursor-pointer shrink-0"
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Mode Switcher */}
               {regStep === 1 && (
@@ -735,16 +777,17 @@ export function AuthView({
                       className="w-4 h-4 rounded accent-[var(--accent)] mt-0.5 shrink-0"
                     />
                     <span className="leading-snug">
-                      I understand my profile is encrypted locally using Web Crypto PBKDF2-SHA-256 and bound to this app origin.
+                      I understand my credentials are hashed on the backend server (PBKDF2-SHA-256) and saved in the SQLite database.
                     </span>
                   </label>
 
                   <button
                     type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-extrabold hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+                    disabled={submitting}
+                    className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-extrabold hover:bg-[var(--accent-hover)] disabled:opacity-60 transition-colors cursor-pointer"
                   >
-                    Continue to Verification
-                    <ArrowRight className="w-4 h-4" />
+                    {submitting ? 'Requesting code...' : 'Continue to Verification'}
+                    {!submitting && <ArrowRight className="w-4 h-4" />}
                   </button>
                 </form>
               )}
@@ -763,7 +806,7 @@ export function AuthView({
                       </span>
                     </div>
                     <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                      Offline demo mode simulates sending a code to <strong>{regEmail}</strong>. Use this code to verify your registration source:
+                      Stored in SQLite for <strong>{regEmail}</strong> (also logged in the server terminal; no SMTP configured):
                     </p>
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <span
@@ -815,12 +858,13 @@ export function AuthView({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        issueVerificationCode()
+                      disabled={submitting}
+                      onClick={async () => {
                         setError(null)
-                        setResendMessage('Fresh verification code generated.')
+                        const ok = await requestCodeFromServer()
+                        if (ok) setResendMessage('Fresh verification code saved in database.')
                       }}
-                      className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer disabled:opacity-60"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Send new code
