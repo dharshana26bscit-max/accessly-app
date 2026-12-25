@@ -1,0 +1,385 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AuditView } from './components/AuditView'
+import { CommunityView } from './components/CommunityView'
+import { ExploreView } from './components/ExploreView'
+import { NavShell } from './components/NavShell'
+import { PlaceDetailModal } from './components/PlaceDetailModal'
+import { ProgressView } from './components/ProgressView'
+import { ReportBarrierModal } from './components/ReportBarrierModal'
+import { Toast } from './components/Toast'
+import { FEATURE_META, INITIAL_STATE } from './data/seed'
+import type {
+  AccessibilitySettings,
+  AppState,
+  AuditRating,
+  AuditRecord,
+  FeatureKey,
+  Place,
+  PlaceCategory,
+  Severity,
+  TabId,
+} from './types'
+import { clearState, loadState, saveState } from './utils/storage'
+
+export function App() {
+  const [state, setState] = useState<AppState>(() => loadState())
+  const [activeTab, setActiveTab] = useState<TabId>('explore')
+  const [openPlaceId, setOpenPlaceId] = useState<string | null>(null)
+  const [auditInitialPlaceId, setAuditInitialPlaceId] = useState<string | null>(null)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  const toastTimer = useRef<number | null>(null)
+
+  // Persist offline to localStorage
+  useEffect(() => {
+    saveState(state)
+  }, [state])
+
+  // Apply real accessibility settings onto <html>
+  useEffect(() => {
+    const root = document.documentElement
+    root.setAttribute('data-theme', state.settings.theme)
+    root.setAttribute('data-contrast', state.settings.highContrast ? 'high' : 'normal')
+    root.setAttribute('data-text-scale', state.settings.largeText ? 'large' : 'normal')
+    root.setAttribute('data-motion', state.settings.reducedMotion ? 'reduced' : 'normal')
+  }, [state.settings])
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    setToast(message)
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200)
+  }, [])
+
+  const openPlace = state.places.find((p) => p.id === openPlaceId) ?? null
+  const activeBarriers = state.updates.filter((u) => u.type === 'barrier' && !u.resolved).length
+
+  const handleToggleSave = (placeId: string) => {
+    setState((prev) => {
+      const exists = prev.savedPlaceIds.includes(placeId)
+      const nextIds = exists
+        ? prev.savedPlaceIds.filter((id) => id !== placeId)
+        : [placeId, ...prev.savedPlaceIds]
+      const place = prev.places.find((p) => p.id === placeId)
+      showToast(
+        exists
+          ? `Removed ${place?.name ?? 'place'} from saved`
+          : `Saved ${place?.name ?? 'place'} for quick access`,
+      )
+      return { ...prev, savedPlaceIds: nextIds }
+    })
+  }
+
+  const handleVerifyPlace = (placeId: string) => {
+    setState((prev) => {
+      if (prev.verifiedPlaceIds.includes(placeId)) return prev
+      const places = prev.places.map((p) =>
+        p.id === placeId
+          ? { ...p, verifications: p.verifications + 1, lastVerified: 'Just now' }
+          : p,
+      )
+      showToast('Thanks! Place confirmed (+10 pts)')
+      return {
+        ...prev,
+        places,
+        verifiedPlaceIds: [...prev.verifiedPlaceIds, placeId],
+      }
+    })
+  }
+
+  const handleStartAuditForPlace = (place: Place) => {
+    setOpenPlaceId(null)
+    setAuditInitialPlaceId(place.id)
+    setActiveTab('audit')
+  }
+
+  const handleSubmitAudit = (payload: {
+    placeId?: string
+    newPlace?: {
+      name: string
+      address: string
+      category: PlaceCategory
+      neighbourhood: string
+    }
+    ratings: Partial<Record<FeatureKey, AuditRating>>
+    note: string
+    barrierTags: string[]
+    score: number
+  }): AuditRecord => {
+    const nowId = `aud-${Date.now()}`
+    const yesFeatures = (Object.entries(payload.ratings) as [FeatureKey, AuditRating][])
+      .filter(([, val]) => val === 'yes')
+      .map(([key]) => key)
+
+    const pointsEarned = 40 + (payload.note ? 10 : 0) + (payload.barrierTags.length > 0 ? 5 : 0)
+
+    let targetPlace: Place | undefined
+    if (payload.placeId) {
+      targetPlace = state.places.find((p) => p.id === payload.placeId)
+    }
+
+    const newRecord: AuditRecord = {
+      id: nowId,
+      placeId: targetPlace?.id ?? `pl-${Date.now()}`,
+      placeName: targetPlace?.name ?? payload.newPlace?.name ?? 'Local Spot',
+      neighbourhood: targetPlace?.neighbourhood ?? payload.newPlace?.neighbourhood ?? 'Maplewood',
+      category: targetPlace?.category ?? payload.newPlace?.category ?? 'Community',
+      completedAt: 'Just now',
+      score: payload.score,
+      ratings: payload.ratings,
+      note: payload.note,
+      barrierTags: payload.barrierTags,
+      pointsEarned,
+    }
+
+    setState((prev) => {
+      let nextPlaces = prev.places
+
+      if (targetPlace) {
+        nextPlaces = prev.places.map((p) => {
+          if (p.id !== targetPlace!.id) return p
+          const blendedScore = Math.round((p.score * 2 + payload.score) / 3)
+          const mergedFeatures = Array.from(new Set([...p.features, ...yesFeatures]))
+          const newReview = {
+            id: `rev-${Date.now()}`,
+            author: 'You',
+            date: 'Just now',
+            score: payload.score,
+            note: payload.note || 'Completed a fresh accessibility check-in.',
+            tags:
+              payload.barrierTags.length > 0
+                ? payload.barrierTags.slice(0, 2)
+                : yesFeatures.slice(0, 2).map((k) => FEATURE_META[k].shortLabel),
+          }
+          return {
+            ...p,
+            score: blendedScore,
+            verifications: p.verifications + 1,
+            lastVerified: 'Just now',
+            features: mergedFeatures,
+            reviews: [newReview, ...p.reviews],
+          }
+        })
+      } else if (payload.newPlace) {
+        const created: Place = {
+          id: newRecord.placeId,
+          name: payload.newPlace.name,
+          address: payload.newPlace.address,
+          category: payload.newPlace.category,
+          neighbourhood: payload.newPlace.neighbourhood,
+          distanceKm: 0.5,
+          score: payload.score,
+          verifications: 1,
+          lastVerified: 'Just now',
+          features: yesFeatures.length > 0 ? yesFeatures : ['stepFree'],
+          featureDetails: {},
+          highlights: ['Community submitted'],
+          mapX: 25 + Math.round(Math.random() * 50),
+          mapY: 22 + Math.round(Math.random() * 52),
+          reviews: [
+            {
+              id: `rev-${Date.now()}`,
+              author: 'You',
+              date: 'Just now',
+              score: payload.score,
+              note: payload.note || 'Added this spot to Accessly with a fresh check-in.',
+              tags: yesFeatures.slice(0, 2).map((k) => FEATURE_META[k].shortLabel),
+            },
+          ],
+        }
+        nextPlaces = [created, ...prev.places]
+      }
+
+      const feedEntry = {
+        id: `upd-${Date.now()}`,
+        type: 'audit' as const,
+        title: `Completed check-in (${payload.score}/100)`,
+        location: newRecord.placeName,
+        neighbourhood: newRecord.neighbourhood,
+        description:
+          payload.note ||
+          (payload.barrierTags.length > 0
+            ? `Flagged: ${payload.barrierTags.join(', ')}.`
+            : 'Verified current access conditions and updated the community score.'),
+        author: 'You',
+        createdAt: 'Just now',
+        confirmations: 1,
+        confirmedByMe: false,
+        placeId: newRecord.placeId,
+        score: payload.score,
+      }
+
+      return {
+        ...prev,
+        places: nextPlaces,
+        audits: [newRecord, ...prev.audits],
+        updates: [feedEntry, ...prev.updates],
+      }
+    })
+
+    showToast(`Check-in saved! +${pointsEarned} pts`)
+    return newRecord
+  }
+
+  const handleReportBarrier = (payload: {
+    title: string
+    location: string
+    neighbourhood: string
+    description: string
+    severity: Severity
+  }) => {
+    setState((prev) => ({
+      ...prev,
+      updates: [
+        {
+          id: `upd-bar-${Date.now()}`,
+          type: 'barrier',
+          title: payload.title,
+          location: payload.location,
+          neighbourhood: payload.neighbourhood,
+          description: payload.description,
+          author: 'You',
+          createdAt: 'Just now',
+          confirmations: 1,
+          confirmedByMe: false,
+          severity: payload.severity,
+          resolved: false,
+        },
+        ...prev.updates,
+      ],
+    }))
+    showToast('Barrier alert posted (+25 pts)')
+    setActiveTab('community')
+  }
+
+  const handleConfirmUpdate = (updateId: string) => {
+    setState((prev) => ({
+      ...prev,
+      updates: prev.updates.map((u) => {
+        if (u.id !== updateId) return u
+        const nextConfirmed = !u.confirmedByMe
+        return {
+          ...u,
+          confirmedByMe: nextConfirmed,
+          confirmations: Math.max(0, u.confirmations + (nextConfirmed ? 1 : -1)),
+        }
+      }),
+    }))
+  }
+
+  const handleResolveBarrier = (updateId: string) => {
+    setState((prev) => ({
+      ...prev,
+      updates: prev.updates.map((u) => (u.id === updateId ? { ...u, resolved: true } : u)),
+    }))
+    showToast('Marked as resolved. Thanks for updating neighbours!')
+  }
+
+  const handleDeleteAudit = (auditId: string) => {
+    setState((prev) => ({
+      ...prev,
+      audits: prev.audits.filter((a) => a.id !== auditId),
+    }))
+    showToast('Check-in removed from history')
+  }
+
+  const handleUpdateSettings = (patch: Partial<AccessibilitySettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }))
+  }
+
+  const handleResetDemoData = () => {
+    clearState()
+    setState(INITIAL_STATE)
+    showToast('Demo data restored')
+  }
+
+  return (
+    <NavShell
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      barrierCount={activeBarriers}
+    >
+      {activeTab === 'explore' && (
+        <ExploreView
+          neighbourhood={state.neighbourhood}
+          onSelectNeighbourhood={(n) => setState((prev) => ({ ...prev, neighbourhood: n }))}
+          places={state.places}
+          savedIds={state.savedPlaceIds}
+          activeBarriers={activeBarriers}
+          onToggleSave={handleToggleSave}
+          onOpenPlace={(p) => setOpenPlaceId(p.id)}
+          onQuickAudit={() => {
+            setAuditInitialPlaceId(null)
+            setActiveTab('audit')
+          }}
+          onOpenReport={() => setReportOpen(true)}
+        />
+      )}
+
+      {activeTab === 'audit' && (
+        <AuditView
+          key={auditInitialPlaceId ?? 'audit-default'}
+          places={state.places}
+          initialPlaceId={auditInitialPlaceId}
+          defaultNeighbourhood={state.neighbourhood}
+          onClearInitialPlace={() => setAuditInitialPlaceId(null)}
+          onSubmitAudit={handleSubmitAudit}
+          onViewProgress={() => setActiveTab('progress')}
+        />
+      )}
+
+      {activeTab === 'community' && (
+        <CommunityView
+          updates={state.updates}
+          neighbourhood={state.neighbourhood}
+          onConfirmUpdate={handleConfirmUpdate}
+          onResolveBarrier={handleResolveBarrier}
+          onOpenReport={() => setReportOpen(true)}
+          onOpenPlaceById={(id) => {
+            if (state.places.some((p) => p.id === id)) setOpenPlaceId(id)
+          }}
+        />
+      )}
+
+      {activeTab === 'progress' && (
+        <ProgressView
+          state={state}
+          onUpdateSettings={handleUpdateSettings}
+          onOpenPlace={(p) => setOpenPlaceId(p.id)}
+          onToggleSave={handleToggleSave}
+          onDeleteAudit={handleDeleteAudit}
+          onResetDemoData={handleResetDemoData}
+          onStartAudit={() => {
+            setAuditInitialPlaceId(null)
+            setActiveTab('audit')
+          }}
+        />
+      )}
+
+      <PlaceDetailModal
+        place={openPlace}
+        isSaved={openPlace ? state.savedPlaceIds.includes(openPlace.id) : false}
+        isVerifiedByMe={openPlace ? state.verifiedPlaceIds.includes(openPlace.id) : false}
+        onClose={() => setOpenPlaceId(null)}
+        onToggleSave={handleToggleSave}
+        onVerify={handleVerifyPlace}
+        onStartAudit={handleStartAuditForPlace}
+      />
+
+      {reportOpen && (
+        <ReportBarrierModal
+          open={reportOpen}
+          defaultNeighbourhood={state.neighbourhood}
+          onClose={() => setReportOpen(false)}
+          onSubmit={handleReportBarrier}
+        />
+      )}
+
+      <Toast message={toast} onDismiss={() => setToast(null)} />
+    </NavShell>
+  )
+}
+
+export default App

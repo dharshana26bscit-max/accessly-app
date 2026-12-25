@@ -1,0 +1,471 @@
+import {
+  Award,
+  Bookmark,
+  CheckCircle2,
+  ClipboardCheck,
+  Contrast,
+  Footprints,
+  Heart,
+  Moon,
+  RotateCcw,
+  Shield,
+  Sparkles,
+  Sun,
+  Trash2,
+  Type,
+  ZapOff,
+} from 'lucide-react'
+import { useState } from 'react'
+import type { AccessibilitySettings, AppState, BadgeDef, Place } from '../types'
+import {
+  computeBadges,
+  computePoints,
+  getContributorLevel,
+  scoreTone,
+} from '../utils/scoring'
+import { categoryTint } from '../utils/categoryTint'
+import { CategoryIcon } from './Icons'
+
+interface ProgressViewProps {
+  state: AppState
+  onUpdateSettings: (patch: Partial<AccessibilitySettings>) => void
+  onOpenPlace: (place: Place) => void
+  onToggleSave: (placeId: string) => void
+  onDeleteAudit: (auditId: string) => void
+  onResetDemoData: () => void
+  onStartAudit: () => void
+}
+
+function BadgeGlyph({ icon }: { icon: BadgeDef['icon'] }) {
+  switch (icon) {
+    case 'award':
+      return <Award className="w-5 h-5" />
+    case 'footprints':
+      return <Footprints className="w-5 h-5" />
+    case 'shield':
+      return <Shield className="w-5 h-5" />
+    case 'sparkles':
+      return <Sparkles className="w-5 h-5" />
+    case 'bookmark':
+      return <Bookmark className="w-5 h-5" />
+    case 'heart':
+      return <Heart className="w-5 h-5" />
+  }
+}
+
+export function ProgressView({
+  state,
+  onUpdateSettings,
+  onOpenPlace,
+  onToggleSave,
+  onDeleteAudit,
+  onResetDemoData,
+  onStartAudit,
+}: ProgressViewProps) {
+  const [section, setSection] = useState<'audits' | 'saved' | 'badges' | 'settings'>('audits')
+  const [confirmReset, setConfirmReset] = useState(false)
+
+  const points = computePoints(state)
+  const level = getContributorLevel(points)
+  const badges = computeBadges(state)
+  const unlockedCount = badges.filter((b) => b.current >= b.goal).length
+  const savedPlaces = state.places.filter((p) => state.savedPlaceIds.includes(p.id))
+
+  return (
+    <div className="space-y-5 safe-pt pb-6 animate-fade-in">
+      <header className="pt-1">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
+          Your saved progress
+        </h1>
+        <p className="text-sm text-[var(--text-muted)] mt-1">
+          Track check-ins, bookmarked spots, badges, and display preferences.
+        </p>
+      </header>
+
+      {/* Contributor Impact Card */}
+      <section className="app-card rounded-[1.75rem] p-5 space-y-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-14 h-14 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center shadow-sm shrink-0">
+            <Award className="w-7 h-7" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+              Level {level.level} · {level.title}
+            </div>
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="text-2xl font-extrabold tracking-tight">{points} pts</span>
+              <span className="text-xs font-medium text-[var(--text-subtle)]">
+                of {level.nextGoal} to next tier
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="w-full h-2.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+          <div
+            className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
+            style={{ width: `${Math.max(8, level.percent)}%` }}
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5 pt-1">
+          <div className="p-3 rounded-2xl bg-[var(--surface-muted)] text-center">
+            <div className="text-lg font-extrabold">{state.audits.length}</div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">Check-Ins</div>
+          </div>
+          <div className="p-3 rounded-2xl bg-[var(--surface-muted)] text-center">
+            <div className="text-lg font-extrabold">{savedPlaces.length}</div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">Saved</div>
+          </div>
+          <div className="p-3 rounded-2xl bg-[var(--surface-muted)] text-center">
+            <div className="text-lg font-extrabold">
+              {unlockedCount}/{badges.length}
+            </div>
+            <div className="text-[11px] font-semibold text-[var(--text-muted)]">Badges</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" role="tablist" aria-label="Progress sections">
+        {(
+          [
+            { id: 'audits', label: `History (${state.audits.length})` },
+            { id: 'saved', label: `Saved (${savedPlaces.length})` },
+            { id: 'badges', label: `Badges (${unlockedCount})` },
+            { id: 'settings', label: 'Accessibility' },
+          ] as const
+        ).map((tab) => {
+          const active = section === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSection(tab.id)}
+              className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                  : 'bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Audit History */}
+      {section === 'audits' && (
+        <section className="space-y-3 animate-fade-in">
+          {state.audits.length === 0 ? (
+            <div className="app-card rounded-3xl p-8 text-center space-y-3">
+              <ClipboardCheck className="w-9 h-9 text-[var(--text-subtle)] mx-auto" />
+              <div>
+                <h2 className="text-base font-extrabold">No check-ins yet</h2>
+                <p className="text-sm text-[var(--text-muted)] mt-1">
+                  Complete your first local accessibility audit to save your results here.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onStartAudit}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer"
+              >
+                Start First Check-In
+              </button>
+            </div>
+          ) : (
+            state.audits.map((audit) => {
+              const tone = scoreTone(audit.score)
+              return (
+                <article key={audit.id} className="app-card rounded-3xl p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${categoryTint(audit.category)}`}
+                      >
+                        <CategoryIcon category={audit.category} className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="text-sm font-extrabold truncate">{audit.placeName}</h2>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {audit.neighbourhood} · {audit.completedAt} · +{audit.pointsEarned} pts
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className="text-xs font-extrabold px-2.5 py-1 rounded-full"
+                        style={{ backgroundColor: tone.bg, color: tone.color }}
+                      >
+                        {audit.score}/100
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAudit(audit.id)}
+                        aria-label={`Delete audit for ${audit.placeName}`}
+                        className="p-1.5 rounded-xl text-[var(--text-subtle)] hover:text-[var(--bad)] hover:bg-[var(--bad-soft)] transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  {audit.note && (
+                    <p className="text-xs text-[var(--text)] bg-[var(--surface-muted)] rounded-xl p-3 leading-relaxed">
+                      {audit.note}
+                    </p>
+                  )}
+                  {audit.barrierTags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {audit.barrierTags.map((t) => (
+                        <span
+                          key={t}
+                          className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bad-soft)] text-[var(--bad)]"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              )
+            })
+          )}
+        </section>
+      )}
+
+      {/* Saved Places */}
+      {section === 'saved' && (
+        <section className="space-y-3 animate-fade-in">
+          {savedPlaces.length === 0 ? (
+            <div className="app-card rounded-3xl p-8 text-center">
+              <Bookmark className="w-9 h-9 text-[var(--text-subtle)] mx-auto mb-2" />
+              <h2 className="text-base font-extrabold">No saved places yet</h2>
+              <p className="text-sm text-[var(--text-muted)] mt-1">
+                Tap the bookmark icon on any spot in Explore to keep it handy offline.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {savedPlaces.map((place) => {
+                const tone = scoreTone(place.score)
+                return (
+                  <div
+                    key={place.id}
+                    className="app-card rounded-3xl p-4 flex items-center gap-3"
+                  >
+                    <div
+                      className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${categoryTint(place.category)}`}
+                    >
+                      <CategoryIcon category={place.category} />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPlace(place)}
+                      className="flex-1 min-w-0 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-extrabold truncate">{place.name}</h3>
+                        <span
+                          className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                          style={{ backgroundColor: tone.bg, color: tone.color }}
+                        >
+                          {place.score}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                        {place.address} · {place.distanceKm.toFixed(1)} km
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSave(place.id)}
+                      aria-label={`Remove ${place.name} from saved`}
+                      className="p-2 rounded-xl text-[var(--accent)] bg-[var(--accent-soft)] cursor-pointer shrink-0"
+                    >
+                      <Bookmark className="w-4 h-4" fill="currentColor" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Badges */}
+      {section === 'badges' && (
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3 animate-fade-in">
+          {badges.map((badge) => {
+            const unlocked = badge.current >= badge.goal
+            const pct = Math.min(100, Math.round((badge.current / badge.goal) * 100))
+            return (
+              <div
+                key={badge.id}
+                className={`app-card rounded-3xl p-4 flex items-start gap-3.5 ${
+                  unlocked ? 'border-[var(--accent)]/40' : 'opacity-85'
+                }`}
+              >
+                <div
+                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                    unlocked
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'bg-[var(--surface-muted)] text-[var(--text-subtle)]'
+                  }`}
+                >
+                  <BadgeGlyph icon={badge.icon} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-extrabold">{badge.title}</h2>
+                    {unlocked && (
+                      <CheckCircle2 className="w-4 h-4 text-[var(--good)] shrink-0" aria-label="Unlocked" />
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">
+                    {badge.description}
+                  </p>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <div className="flex-1 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: unlocked ? 'var(--good)' : 'var(--accent)',
+                        }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-bold text-[var(--text-subtle)] shrink-0">
+                      {Math.min(badge.current, badge.goal)}/{badge.goal}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      )}
+
+      {/* Accessibility Preferences */}
+      {section === 'settings' && (
+        <section className="space-y-3 animate-fade-in">
+          <div className="app-card rounded-3xl divide-y divide-[var(--border)] overflow-hidden">
+            <SettingToggle
+              icon={state.settings.theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+              title="Dark Theme"
+              description="Low-glare palette designed for dim environments."
+              checked={state.settings.theme === 'dark'}
+              onChange={(checked) => onUpdateSettings({ theme: checked ? 'dark' : 'light' })}
+            />
+            <SettingToggle
+              icon={<Type className="w-4 h-4" />}
+              title="Larger Text"
+              description="Increases reading size across all screens and labels."
+              checked={state.settings.largeText}
+              onChange={(checked) => onUpdateSettings({ largeText: checked })}
+            />
+            <SettingToggle
+              icon={<Contrast className="w-4 h-4" />}
+              title="High Contrast"
+              description="Strengthens borders, ink contrast, and interactive highlights."
+              checked={state.settings.highContrast}
+              onChange={(checked) => onUpdateSettings({ highContrast: checked })}
+            />
+            <SettingToggle
+              icon={<ZapOff className="w-4 h-4" />}
+              title="Reduce Motion"
+              description="Turns off slide and pop transitions throughout the app."
+              checked={state.settings.reducedMotion}
+              onChange={(checked) => onUpdateSettings({ reducedMotion: checked })}
+            />
+          </div>
+
+          <div className="app-card rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold">Demo Data</h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Restore initial neighbourhood places, updates, and settings.
+              </p>
+            </div>
+            {confirmReset ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-3 py-2 rounded-xl border border-[var(--border)] text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetDemoData()
+                    setConfirmReset(false)
+                  }}
+                  className="px-3 py-2 rounded-xl bg-[var(--bad)] text-white text-xs font-bold cursor-pointer"
+                >
+                  Confirm Reset
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold hover:border-[var(--bad)] hover:text-[var(--bad)] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Data
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function SettingToggle({
+  icon,
+  title,
+  description,
+  checked,
+  onChange,
+}: {
+  icon: React.ReactNode
+  title: string
+  description: string
+  checked: boolean
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <div className="p-4 flex items-center justify-between gap-4">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <div className="text-sm font-extrabold">{title}</div>
+          <p className="text-xs text-[var(--text-muted)] leading-snug">{description}</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={title}
+        onClick={() => onChange(!checked)}
+        className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+          checked ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]'
+        }`}
+      >
+        <span
+          className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+            checked ? 'translate-x-5' : 'translate-x-0'
+          }`}
+        />
+      </button>
+    </div>
+  )
+}
