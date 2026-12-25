@@ -42,6 +42,7 @@ interface HomeViewProps {
   onToggleSave: (placeId: string) => void
   onStartAudit: () => void
   onOpenCommunity: () => void
+  onOpenFeedback: (type?: 'feedback' | 'complaint') => void
   onOpenProgress: () => void
   onOpenReport: () => void
 }
@@ -75,6 +76,7 @@ export function HomeView({
   onToggleSave,
   onStartAudit,
   onOpenCommunity,
+  onOpenFeedback,
   onOpenProgress,
   onOpenReport,
 }: HomeViewProps) {
@@ -627,16 +629,26 @@ export function HomeView({
               )
             })}
 
-            <div className="p-3.5 bg-[var(--surface-muted)]/60">
+            <div className="p-3.5 bg-[var(--surface-muted)]/60 grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={onOpenReport}
+                onClick={() => onOpenFeedback('feedback')}
+                className="w-full py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-extrabold text-[var(--accent)] hover:border-[var(--accent)]/45 transition-colors cursor-pointer"
+              >
+                Share Feedback
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFeedback('complaint')}
                 className="w-full py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-extrabold text-[var(--bad)] hover:border-[var(--bad)]/40 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
-                Report a local barrier
+                File Complaint
               </button>
             </div>
+            <button type="button" onClick={onOpenReport} className="sr-only">
+              Quick report barrier
+            </button>
           </div>
         </div>
       </section>

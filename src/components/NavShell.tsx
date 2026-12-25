@@ -8,6 +8,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  MessageSquarePlus,
   Shield,
   ShieldCheck,
   Users,
@@ -35,6 +36,7 @@ const BASE_NAV_ITEMS: { id: TabId; label: string; shortLabel: string; icon: type
   { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
   { id: 'explore', label: 'Explore', shortLabel: 'Explore', icon: Compass },
   { id: 'audit', label: 'Check-In', shortLabel: 'Check-In', icon: ClipboardCheck },
+  { id: 'feedback', label: 'Feedback', shortLabel: 'Feedback', icon: MessageSquarePlus },
   { id: 'community', label: 'Community', shortLabel: 'Feed', icon: Users },
   { id: 'progress', label: 'Progress', shortLabel: 'Saved', icon: Award },
 ]
@@ -380,13 +382,28 @@ export function NavShell({
         </div>
       </footer>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (5 crisp core destinations; all others in top Menu) */}
       <nav
         aria-label="Mobile bottom navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--surface)]/95 backdrop-blur-lg border-t border-[var(--border)] safe-pb"
       >
-        <div className={`grid ${isAdmin ? 'grid-cols-6' : 'grid-cols-5'} max-w-lg mx-auto px-1 pt-2`}>
-          {navItems.map(({ id, shortLabel, icon: Icon }) => {
+        <div className="grid grid-cols-5 max-w-lg mx-auto px-1 pt-2">
+          {(isAdmin
+            ? [
+                ADMIN_NAV_ITEM,
+                BASE_NAV_ITEMS[0],
+                BASE_NAV_ITEMS[1],
+                BASE_NAV_ITEMS[3],
+                BASE_NAV_ITEMS[5],
+              ]
+            : [
+                BASE_NAV_ITEMS[0],
+                BASE_NAV_ITEMS[1],
+                BASE_NAV_ITEMS[2],
+                BASE_NAV_ITEMS[3],
+                BASE_NAV_ITEMS[5],
+              ]
+          ).map(({ id, shortLabel, icon: Icon }) => {
             const active = activeTab === id
             return (
               <button

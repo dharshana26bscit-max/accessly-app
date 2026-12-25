@@ -82,9 +82,32 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS submissions (
+    id TEXT PRIMARY KEY,
+    reference_code TEXT NOT NULL UNIQUE,
+    user_id TEXT,
+    author_name TEXT NOT NULL,
+    author_email TEXT,
+    type TEXT NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    location TEXT NOT NULL,
+    neighbourhood TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    admin_note TEXT,
+    upvotes INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
+  CREATE INDEX IF NOT EXISTS idx_submissions_status ON submissions(status);
+  CREATE INDEX IF NOT EXISTS idx_submissions_type ON submissions(type);
+  CREATE INDEX IF NOT EXISTS idx_submissions_area ON submissions(neighbourhood);
 `)
 
 export function generateHex(byteLength = 16) {
@@ -158,5 +181,122 @@ export function cleanupExpiredRows() {
   db.prepare('DELETE FROM verification_codes WHERE expires_at <= ? OR used = 1').run(now)
 }
 
+export function seedSubmissions() {
+  const count = db.prepare('SELECT COUNT(*) AS count FROM submissions').get().count
+  if (count > 0) return
+
+  const now = Date.now()
+  const samples = [
+    {
+      id: 'sub-seed-1',
+      reference_code: 'ACC-1041',
+      user_id: null,
+      author_name: 'Owen T.',
+      author_email: 'owen@example.org',
+      type: 'complaint',
+      category: 'Lighting & Signage',
+      title: 'Unlit bollards along north parking ramp',
+      location: 'Oakridge Arts & Rec Hall',
+      neighbourhood: 'Oakridge',
+      severity: 'high',
+      description:
+        'After dusk the side ramp entrance is very dark because two bollard lamps are out. High-contrast strip tape or temporary lights would make evenings much safer.',
+      status: 'in_review',
+      admin_note: 'Facilities team logged work order #4821; bulb replacement scheduled for Friday morning.',
+      upvotes: 14,
+      created_at: new Date(now - 1000 * 60 * 60 * 18).toISOString(),
+      updated_at: new Date(now - 1000 * 60 * 60 * 4).toISOString(),
+    },
+    {
+      id: 'sub-seed-2',
+      reference_code: 'ACC-1042',
+      user_id: 'usr-demo-maya',
+      author_name: 'Maya Rivera',
+      author_email: 'maya@accessly.org',
+      type: 'feedback',
+      category: 'Noise & Sensory',
+      title: 'Add a second quiet hour on Thursday evenings',
+      location: 'Harvest Fresh Co-op',
+      neighbourhood: 'Riverside',
+      severity: 'low',
+      description:
+        'The Tuesday morning quiet shopping hour has been hugely helpful for neurodivergent neighbours. Offering one evening slot would help commuters too.',
+      status: 'open',
+      admin_note: null,
+      upvotes: 22,
+      created_at: new Date(now - 1000 * 60 * 60 * 28).toISOString(),
+      updated_at: new Date(now - 1000 * 60 * 60 * 28).toISOString(),
+    },
+    {
+      id: 'sub-seed-3',
+      reference_code: 'ACC-1043',
+      user_id: null,
+      author_name: 'Nadia B.',
+      author_email: 'nadia@example.org',
+      type: 'complaint',
+      category: 'Sidewalks & Curb Cuts',
+      title: 'Delivery vans frequently block curb cut at Elm & 4th',
+      location: 'Elm Street & 4th Ave Crossing',
+      neighbourhood: 'Maplewood',
+      severity: 'critical',
+      description:
+        'Morning deliveries between 8–10 AM park across the tactile curb ramp, forcing wheelchair and stroller users onto the street.',
+      status: 'open',
+      admin_note: null,
+      upvotes: 19,
+      created_at: new Date(now - 1000 * 60 * 60 * 8).toISOString(),
+      updated_at: new Date(now - 1000 * 60 * 60 * 8).toISOString(),
+    },
+    {
+      id: 'sub-seed-4',
+      reference_code: 'ACC-1044',
+      user_id: null,
+      author_name: 'Priya S.',
+      author_email: 'priya@example.org',
+      type: 'feedback',
+      category: 'Entrance & Ramps',
+      title: 'Permanent ramp at Sunbeam Cafe works wonderfully',
+      location: 'Sunbeam Corner Cafe',
+      neighbourhood: 'Maplewood',
+      severity: 'low',
+      description:
+        'Thank you to the cafe team for upgrading from a portable threshold ramp to a permanent non-slip slope flush with the sidewalk.',
+      status: 'resolved',
+      admin_note: 'Verified and updated the cafe accessibility score to reflect the permanent ramp.',
+      upvotes: 31,
+      created_at: new Date(now - 1000 * 60 * 60 * 52).toISOString(),
+      updated_at: new Date(now - 1000 * 60 * 60 * 24).toISOString(),
+    },
+  ]
+
+  const stmt = db.prepare(
+    `INSERT INTO submissions
+      (id, reference_code, user_id, author_name, author_email, type, category, title, location, neighbourhood, severity, description, status, admin_note, upvotes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+  for (const s of samples) {
+    stmt.run(
+      s.id,
+      s.reference_code,
+      s.user_id,
+      s.author_name,
+      s.author_email,
+      s.type,
+      s.category,
+      s.title,
+      s.location,
+      s.neighbourhood,
+      s.severity,
+      s.description,
+      s.status,
+      s.admin_note,
+      s.upvotes,
+      s.created_at,
+      s.updated_at,
+    )
+  }
+}
+
 seedDemoAccount()
+seedSubmissions()
 cleanupExpiredRows()

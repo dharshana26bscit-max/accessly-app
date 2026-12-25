@@ -5,6 +5,7 @@ import { AuditView } from './components/AuditView'
 import { AuthView } from './components/AuthView'
 import { CommunityView } from './components/CommunityView'
 import { ExploreView } from './components/ExploreView'
+import { FeedbackView } from './components/FeedbackView'
 import { HomeView } from './components/HomeView'
 import { NavShell } from './components/NavShell'
 import { PlaceDetailModal } from './components/PlaceDetailModal'
@@ -36,6 +37,8 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('home')
   const [exploreFeature, setExploreFeature] = useState<FeatureKey | 'all'>('all')
   const [exploreKey, setExploreKey] = useState(0)
+  const [feedbackType, setFeedbackType] = useState<'feedback' | 'complaint'>('feedback')
+  const [feedbackKey, setFeedbackKey] = useState(0)
   const [openPlaceId, setOpenPlaceId] = useState<string | null>(null)
   const [auditInitialPlaceId, setAuditInitialPlaceId] = useState<string | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
@@ -465,6 +468,12 @@ export function App() {
             setActiveTab('audit')
           }}
           onOpenCommunity={() => setActiveTab('community')}
+          onOpenFeedback={(t = 'feedback') => {
+            setFeedbackType(t)
+            setFeedbackKey((k) => k + 1)
+            setActiveTab('feedback')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
           onOpenProgress={() => setActiveTab('progress')}
           onOpenReport={() => setReportOpen(true)}
         />
@@ -498,6 +507,16 @@ export function App() {
           onClearInitialPlace={() => setAuditInitialPlaceId(null)}
           onSubmitAudit={handleSubmitAudit}
           onViewProgress={() => setActiveTab('progress')}
+        />
+      )}
+
+      {activeTab === 'feedback' && (
+        <FeedbackView
+          key={feedbackKey}
+          session={session}
+          defaultNeighbourhood={state.neighbourhood}
+          initialType={feedbackType}
+          onNotify={showToast}
         />
       )}
 

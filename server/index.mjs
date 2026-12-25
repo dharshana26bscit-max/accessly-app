@@ -30,6 +30,51 @@ const ALLOWED_ROLES = new Set([
 ])
 const ALL_ADMIN_ASSIGNABLE_ROLES = new Set([...ALLOWED_ROLES, 'Administrator'])
 const ALLOWED_AREAS = new Set(['Maplewood', 'Riverside', 'Oakridge'])
+const ALLOWED_SUB_TYPES = new Set(['feedback', 'complaint'])
+const ALLOWED_SEVERITIES = new Set(['low', 'medium', 'high', 'critical'])
+const ALLOWED_SUB_STATUSES = new Set(['open', 'in_review', 'resolved', 'dismissed'])
+const ALLOWED_SUB_CATEGORIES = new Set([
+  'Entrance & Ramps',
+  'Sidewalks & Curb Cuts',
+  'Public Transit',
+  'Restrooms',
+  'Lighting & Signage',
+  'Noise & Sensory',
+  'Parking',
+  'Service / Staff',
+  'Other',
+])
+
+function toSubmissionDto(row, includeEmail = false) {
+  return {
+    id: row.id,
+    referenceCode: row.reference_code,
+    userId: row.user_id,
+    authorName: row.author_name,
+    ...(includeEmail ? { authorEmail: row.author_email } : {}),
+    type: row.type,
+    category: row.category,
+    title: row.title,
+    location: row.location,
+    neighbourhood: row.neighbourhood,
+    severity: row.severity,
+    description: row.description,
+    status: row.status,
+    adminNote: row.admin_note,
+    upvotes: row.upvotes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function generateReferenceCode() {
+  for (let i = 0; i < 8; i++) {
+    const code = `ACC-${randomInt(1000, 9999)}`
+    const exists = db.prepare('SELECT id FROM submissions WHERE reference_code = ?').get(code)
+    if (!exists) return code
+  }
+  return `ACC-${Date.now().toString().slice(-6)}`
+}
 
 function requireAdmin(req, res) {
   const row = lookupActiveSession(req)
@@ -763,6 +808,253 @@ const server = createServer(async (req, res) => {
         userId: target.id,
         email: target.email,
         event: 'ADMIN_USER_DELETED',
+        origin,
+      })
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // =====================================================
+    // NEIGHBOURHOOD FEEDBACK & COMPLAINTS ENDPOINTS
+    // =====================================================
+
+    // 16. List community submissions (public read, strips email)
+    if (req.method === 'GET' && pathname === '/api/submissions') {
+      const type = url.searchParams.get('type')
+      const area = url.searchParams.get('neighbourhood')
+      const status = url.searchParams.get('status')
+      const mine = url.searchParams.get('mine') === '1'
+      const activeUser = lookupActiveSession(req)
+
+      const clauses = []
+      const params = []
+
+      if (type && ALLOWED_SUB_TYPES.has(type)) {
+        clauses.push('type = ?')
+        params.push(type)
+      }
+      if (area && ALLOWED_AREAS.has(area)) {
+        clauses.push('neighbourhood = ?')
+        params.push(area)
+      }
+      if (status && ALLOWED_SUB_STATUSES.has(status)) {
+        clauses.push('status = ?')
+        params.push(status)
+      }
+      if (mine) {
+        if (!activeUser) {
+          sendJson(res, 200, { ok: true, submissions: [] })
+          return
+        }
+        clauses.push('user_id = ?')
+        params.push(activeUser.user_id)
+      }
+
+      const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+      const rows = db
+        .prepare(`SELECT * FROM submissions ${where} ORDER BY created_at DESC LIMIT 100`)
+        .all(...params)
+
+      sendJson(res, 200, {
+        ok: true,
+        submissions: rows.map((r) => toSubmissionDto(r, false)),
+      })
+      return
+    }
+
+    // 17. Create new feedback or complaint (saved in SQLite)
+    if (req.method === 'POST' && pathname === '/api/submissions') {
+      const body = await readJsonBody(req)
+      const activeUser = lookupActiveSession(req)
+
+      const type = String(body.type || 'feedback')
+      const category = String(body.category || 'Other')
+      const title = String(body.title || '').trim()
+      const location = String(body.location || '').trim()
+      const neighbourhood = String(body.neighbourhood || 'Maplewood')
+      const severity = String(body.severity || (type === 'complaint' ? 'medium' : 'low'))
+      const description = String(body.description || '').trim()
+      const isAnonymous = Boolean(body.anonymous)
+
+      const authorName = activeUser
+        ? isAnonymous
+          ? 'Anonymous Neighbour'
+          : activeUser.name
+        : String(body.authorName || '').trim() || 'Community Guest'
+      const authorEmail = activeUser
+        ? activeUser.email
+        : String(body.authorEmail || '').trim().toLowerCase() || null
+
+      if (!ALLOWED_SUB_TYPES.has(type)) {
+        sendJson(res, 400, { ok: false, error: 'Choose either Feedback or Complaint.' })
+        return
+      }
+      if (!ALLOWED_SUB_CATEGORIES.has(category)) {
+        sendJson(res, 400, { ok: false, error: 'Select a valid accessibility category.' })
+        return
+      }
+      if (!ALLOWED_AREAS.has(neighbourhood)) {
+        sendJson(res, 400, { ok: false, error: 'Select a valid neighbourhood.' })
+        return
+      }
+      if (!ALLOWED_SEVERITIES.has(severity)) {
+        sendJson(res, 400, { ok: false, error: 'Select a valid impact level.' })
+        return
+      }
+      if (title.length < 4 || title.length > 120) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Please enter a concise title (4–120 characters).',
+        })
+        return
+      }
+      if (location.length < 3 || location.length > 120) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Please include the street, landmark, or venue location.',
+        })
+        return
+      }
+      if (description.length < 10 || description.length > 1500) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Please add a short description (at least 10 characters).',
+        })
+        return
+      }
+      if (authorEmail && !EMAIL_RE.test(authorEmail)) {
+        sendJson(res, 400, { ok: false, error: 'Please enter a valid contact email address.' })
+        return
+      }
+
+      const id = `sub-${generateHex(8)}`
+      const referenceCode = generateReferenceCode()
+      const nowIso = new Date().toISOString()
+
+      db.prepare(
+        `INSERT INTO submissions
+          (id, reference_code, user_id, author_name, author_email, type, category, title, location, neighbourhood, severity, description, status, admin_note, upvotes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, 1, ?, ?)`,
+      ).run(
+        id,
+        referenceCode,
+        activeUser ? activeUser.user_id : null,
+        authorName,
+        authorEmail,
+        type,
+        category,
+        title,
+        location,
+        neighbourhood,
+        severity,
+        description,
+        nowIso,
+        nowIso,
+      )
+
+      logAuthEvent({
+        userId: activeUser ? activeUser.user_id : null,
+        email: authorEmail || 'guest@accessly.local',
+        event: type === 'complaint' ? 'COMPLAINT_SUBMITTED' : 'FEEDBACK_SUBMITTED',
+        origin,
+      })
+
+      const created = db.prepare('SELECT * FROM submissions WHERE id = ?').get(id)
+      sendJson(res, 201, {
+        ok: true,
+        submission: toSubmissionDto(created, Boolean(activeUser)),
+      })
+      return
+    }
+
+    // 18. Upvote / support a submission
+    const upvoteMatch = pathname.match(/^\/api\/submissions\/([^/]+)\/upvote$/)
+    if (req.method === 'POST' && upvoteMatch) {
+      const targetId = decodeURIComponent(upvoteMatch[1])
+      const existing = db.prepare('SELECT id FROM submissions WHERE id = ?').get(targetId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Submission not found' })
+        return
+      }
+      db.prepare(
+        'UPDATE submissions SET upvotes = upvotes + 1, updated_at = ? WHERE id = ?',
+      ).run(new Date().toISOString(), targetId)
+      const updated = db.prepare('SELECT upvotes FROM submissions WHERE id = ?').get(targetId)
+      sendJson(res, 200, { ok: true, upvotes: updated.upvotes })
+      return
+    }
+
+    // 19. Admin list all submissions (includes reporter email)
+    if (req.method === 'GET' && pathname === '/api/admin/submissions') {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const rows = db
+        .prepare('SELECT * FROM submissions ORDER BY created_at DESC LIMIT 200')
+        .all()
+      sendJson(res, 200, {
+        ok: true,
+        submissions: rows.map((r) => toSubmissionDto(r, true)),
+      })
+      return
+    }
+
+    // 20. Admin update submission status & official response note
+    const subStatusMatch = pathname.match(/^\/api\/admin\/submissions\/([^/]+)\/status$/)
+    if (req.method === 'POST' && subStatusMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(subStatusMatch[1])
+      const body = await readJsonBody(req)
+      const nextStatus = String(body.status || '')
+      const adminNote =
+        typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 600) : null
+
+      if (!ALLOWED_SUB_STATUSES.has(nextStatus)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid status specified' })
+        return
+      }
+
+      const target = db
+        .prepare('SELECT id, reference_code, author_email FROM submissions WHERE id = ?')
+        .get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'Submission not found' })
+        return
+      }
+
+      const nowIso = new Date().toISOString()
+      db.prepare(
+        'UPDATE submissions SET status = ?, admin_note = ?, updated_at = ? WHERE id = ?',
+      ).run(nextStatus, adminNote || null, nowIso, targetId)
+
+      logAuthEvent({
+        userId: admin.user_id,
+        email: admin.email,
+        event: 'ADMIN_SUBMISSION_UPDATED',
+        origin,
+      })
+
+      const updated = db.prepare('SELECT * FROM submissions WHERE id = ?').get(targetId)
+      sendJson(res, 200, { ok: true, submission: toSubmissionDto(updated, true) })
+      return
+    }
+
+    // 21. Admin delete submission
+    const subDelMatch = pathname.match(/^\/api\/admin\/submissions\/([^/]+)$/)
+    if (req.method === 'DELETE' && subDelMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const targetId = decodeURIComponent(subDelMatch[1])
+      const target = db.prepare('SELECT id FROM submissions WHERE id = ?').get(targetId)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'Submission not found' })
+        return
+      }
+      db.prepare('DELETE FROM submissions WHERE id = ?').run(targetId)
+      logAuthEvent({
+        userId: admin.user_id,
+        email: admin.email,
+        event: 'ADMIN_SUBMISSION_DELETED',
         origin,
       })
       sendJson(res, 200, { ok: true })

@@ -1,4 +1,28 @@
-export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'community' | 'progress'
+export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'feedback' | 'community' | 'progress'
+
+export type SubmissionType = 'feedback' | 'complaint'
+export type SubmissionStatus = 'open' | 'in_review' | 'resolved' | 'dismissed'
+export type SubmissionSeverity = 'low' | 'medium' | 'high' | 'critical'
+
+export interface AccessibilitySubmission {
+  id: string
+  referenceCode: string
+  userId: string | null
+  authorName: string
+  authorEmail?: string | null
+  type: SubmissionType
+  category: string
+  title: string
+  location: string
+  neighbourhood: string
+  severity: SubmissionSeverity
+  description: string
+  status: SubmissionStatus
+  adminNote: string | null
+  upvotes: number
+  createdAt: string
+  updatedAt: string
+}
 
 export type MemberRole =
   | 'Resident'

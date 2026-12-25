@@ -7,8 +7,10 @@ import {
   LockOpen,
   LogOut,
   MapPin,
+  MessageSquareText,
   RefreshCw,
   Search,
+  Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
+  AccessibilitySubmission,
   AdminOverviewStats,
   AdminUserRecord,
   AppState,
@@ -24,6 +27,7 @@ import type {
   AuthSession,
   MemberRole,
   Place,
+  SubmissionStatus,
 } from '../types'
 import {
   adminDeleteUser,
@@ -37,6 +41,14 @@ import {
   getInitials,
 } from '../utils/auth'
 import { scoreTone } from '../utils/scoring'
+import {
+  SEVERITY_META,
+  STATUS_META,
+  adminDeleteSubmission,
+  adminUpdateSubmissionStatus,
+  fetchAdminSubmissions,
+  formatRelativeDate,
+} from '../utils/submissions'
 
 interface AdminDashboardViewProps {
   session: AuthSession
@@ -49,7 +61,7 @@ interface AdminDashboardViewProps {
   onNotify: (msg: string) => void
 }
 
-type AdminSection = 'overview' | 'users' | 'security' | 'moderation'
+type AdminSection = 'overview' | 'submissions' | 'users' | 'security' | 'moderation'
 type LogFilter = 'all' | 'login' | 'register' | 'risk' | 'admin'
 
 const ASSIGNABLE_ROLES: MemberRole[] = [
@@ -74,6 +86,10 @@ export function AdminDashboardView({
   const [stats, setStats] = useState<AdminOverviewStats | null>(null)
   const [users, setUsers] = useState<AdminUserRecord[]>([])
   const [events, setEvents] = useState<AuthAuditEvent[]>([])
+  const [submissions, setSubmissions] = useState<AccessibilitySubmission[]>([])
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({})
+  const [draftStatuses, setDraftStatuses] = useState<Record<string, SubmissionStatus>>({})
+  const [subTypeFilter, setSubTypeFilter] = useState<'all' | 'complaint' | 'feedback'>('all')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -87,10 +103,11 @@ export function AdminDashboardView({
   const loadAll = useCallback(async () => {
     setLoading(true)
     setError(null)
-    const [ov, us, lg] = await Promise.all([
+    const [ov, us, lg, sb] = await Promise.all([
       fetchAdminOverview(),
       fetchAdminUsers(),
       fetchAdminAuditLog(),
+      fetchAdminSubmissions(),
     ])
     if (!ov.ok) {
       setError(ov.error)
@@ -100,6 +117,7 @@ export function AdminDashboardView({
     setStats(ov.stats)
     if (us.ok) setUsers(us.users)
     if (lg.ok) setEvents(lg.events)
+    if (sb.ok) setSubmissions(sb.submissions)
     setLoading(false)
   }, [])
 
@@ -109,7 +127,8 @@ export function AdminDashboardView({
       fetchAdminOverview(),
       fetchAdminUsers(),
       fetchAdminAuditLog(),
-    ]).then(([ov, us, lg]) => {
+      fetchAdminSubmissions(),
+    ]).then(([ov, us, lg, sb]) => {
       if (!active) return
       if (!ov.ok) {
         setError(ov.error)
@@ -119,6 +138,7 @@ export function AdminDashboardView({
       setStats(ov.stats)
       if (us.ok) setUsers(us.users)
       if (lg.ok) setEvents(lg.events)
+      if (sb.ok) setSubmissions(sb.submissions)
       setLoading(false)
     })
     return () => {
@@ -137,6 +157,15 @@ export function AdminDashboardView({
   const lowScorePlaces = useMemo(
     () => [...state.places].filter((p) => p.score < 75).sort((a, b) => a.score - b.score),
     [state.places],
+  )
+
+  const openSubmissionsCount = useMemo(
+    () => submissions.filter((s) => s.status === 'open' || s.status === 'in_review').length,
+    [submissions],
+  )
+  const filteredSubmissions = useMemo(
+    () => submissions.filter((s) => (subTypeFilter === 'all' ? true : s.type === subTypeFilter)),
+    [submissions, subTypeFilter],
   )
 
   const filteredUsers = useMemo(() => {
@@ -269,13 +298,13 @@ export function AdminDashboardView({
           onClick={() => setSection('security')}
         />
         <AdminKpi
-          label="Open Alerts"
-          value={String(openBarriers.length)}
-          hint={`${resolvedBarriers.length} resolved`}
-          icon={<AlertTriangle className="w-4 h-4" />}
+          label="Open Feedback"
+          value={String(openSubmissionsCount)}
+          hint={`${submissions.length} total in SQLite`}
+          icon={<MessageSquareText className="w-4 h-4" />}
           color="var(--warn)"
           bg="var(--warn-soft)"
-          onClick={() => setSection('moderation')}
+          onClick={() => setSection('submissions')}
         />
       </section>
 
@@ -288,6 +317,7 @@ export function AdminDashboardView({
         {(
           [
             { id: 'overview', label: 'Overview', icon: Activity },
+            { id: 'submissions', label: `Feedback (${openSubmissionsCount})`, icon: MessageSquareText },
             { id: 'users', label: `Users (${users.length})`, icon: Users },
             { id: 'security', label: `Security Log (${events.length})`, icon: ShieldCheck },
             { id: 'moderation', label: `Moderation (${openBarriers.length})`, icon: AlertTriangle },
@@ -433,6 +463,174 @@ export function AdminDashboardView({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* FEEDBACK & COMPLAINTS TRIAGE TAB */}
+      {section === 'submissions' && (
+        <div className="space-y-4 animate-fade-in">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'all', label: `All (${submissions.length})` },
+                { id: 'complaint', label: `Complaints (${submissions.filter((s) => s.type === 'complaint').length})` },
+                { id: 'feedback', label: `Feedback (${submissions.filter((s) => s.type === 'feedback').length})` },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTypeFilter(t.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                  subTypeFilter === t.id
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                    : 'bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredSubmissions.length === 0 ? (
+            <div className="app-card rounded-3xl p-8 text-center text-sm text-[var(--text-muted)]">
+              No feedback or complaints in this filter.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredSubmissions.map((item) => {
+                const statusVal = draftStatuses[item.id] ?? item.status
+                const noteVal = draftNotes[item.id] ?? item.adminNote ?? ''
+                const sevMeta = SEVERITY_META[item.severity]
+                const stMeta = STATUS_META[item.status]
+                const busy = busyId === item.id
+                return (
+                  <article key={item.id} className="app-card rounded-3xl p-5 space-y-3.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-[var(--surface-muted)] border border-[var(--border)]">
+                          {item.referenceCode}
+                        </span>
+                        <span
+                          className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                            item.type === 'complaint'
+                              ? 'bg-[var(--bad-soft)] text-[var(--bad)]'
+                              : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          }`}
+                        >
+                          {item.type}
+                        </span>
+                        <span
+                          className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full"
+                          style={{ backgroundColor: sevMeta.bg, color: sevMeta.color }}
+                        >
+                          {sevMeta.label}
+                        </span>
+                      </div>
+
+                      <span
+                        className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
+                        style={{ backgroundColor: stMeta.bg, color: stMeta.color }}
+                      >
+                        {stMeta.label}
+                      </span>
+                    </div>
+
+                    <div>
+                      <h3 className="text-base font-extrabold">{item.title}</h3>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        {item.location} · {item.neighbourhood} · {item.category} ·{' '}
+                        {item.authorName}
+                        {item.authorEmail ? ` (${item.authorEmail})` : ''} ·{' '}
+                        {formatRelativeDate(item.createdAt)} · {item.upvotes} support
+                      </p>
+                    </div>
+
+                    <p className="text-sm text-[var(--text)] leading-relaxed">{item.description}</p>
+
+                    {/* Admin Response & Status Controls */}
+                    <div className="p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div className="sm:col-span-4">
+                          <label className="block text-[11px] font-bold mb-1 text-[var(--text-muted)]">
+                            Status
+                          </label>
+                          <select
+                            aria-label={`Status for ${item.referenceCode}`}
+                            value={statusVal}
+                            onChange={(e) =>
+                              setDraftStatuses((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value as SubmissionStatus,
+                              }))
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold"
+                          >
+                            <option value="open">Open</option>
+                            <option value="in_review">In Review</option>
+                            <option value="resolved">Resolved</option>
+                            <option value="dismissed">Closed</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-8">
+                          <label className="block text-[11px] font-bold mb-1 text-[var(--text-muted)]">
+                            Official admin response (visible to community)
+                          </label>
+                          <input
+                            type="text"
+                            value={noteVal}
+                            onChange={(e) =>
+                              setDraftNotes((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Share action taken, work order ID, or thank-you note..."
+                            className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-medium"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(item.id, async () => {
+                              const res = await adminDeleteSubmission(item.id)
+                              if (res.ok) onNotify(`Removed ${item.referenceCode}`)
+                              else onNotify(res.error)
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-[var(--bad)] hover:bg-[var(--bad-soft)] cursor-pointer disabled:opacity-60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(item.id, async () => {
+                              const res = await adminUpdateSubmissionStatus(item.id, {
+                                status: statusVal,
+                                adminNote: noteVal,
+                              })
+                              if (res.ok) onNotify(`Updated ${item.referenceCode} to ${statusVal}`)
+                              else onNotify(res.error)
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          Save Response
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 
