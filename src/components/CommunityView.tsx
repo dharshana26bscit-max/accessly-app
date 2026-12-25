@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   Database,
   LayoutList,
+  Map as MapIcon,
   MapPin,
   MessageSquarePlus,
   Plus,
@@ -38,12 +39,14 @@ import {
   upvoteSubmission,
 } from '../utils/submissions'
 import { PhotoGallery } from './PhotoGallery'
+import { ReportsMap } from './ReportsMap'
 
 interface CommunityViewProps {
   updates: CommunityUpdate[]
   localAudits: AuditRecord[]
   neighbourhood: string
   currentUserId?: string | null
+  initialLayout?: LayoutMode
   onOpenReport: () => void
   onOpenFeedback: () => void
   onOpenPlaceById: (placeId: string) => void
@@ -54,7 +57,7 @@ type KindFilter = 'all' | 'complaint' | 'feedback' | 'audit'
 type GroupBy = 'none' | 'status' | 'type' | 'neighbourhood'
 type SortBy = 'newest' | 'oldest' | 'urgency' | 'supported'
 type DateRange = 'all' | '24h' | '7d' | '30d'
-type LayoutMode = 'list' | 'table'
+type LayoutMode = 'list' | 'table' | 'map'
 
 interface UnifiedReportItem {
   id: string
@@ -101,6 +104,7 @@ export function CommunityView({
   localAudits,
   neighbourhood,
   currentUserId,
+  initialLayout = 'list',
   onOpenReport,
   onOpenFeedback,
   onOpenPlaceById,
@@ -127,7 +131,7 @@ export function CommunityView({
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [groupBy, setGroupBy] = useState<GroupBy>('status')
   const [sortBy, setSortBy] = useState<SortBy>('newest')
-  const [layout, setLayout] = useState<LayoutMode>('list')
+  const [layout, setLayout] = useState<LayoutMode>(initialLayout)
   const [query, setQuery] = useState('')
   const [expandedIds, setExpandedIds] = useState<string[]>([])
   const [upvotedIds, setUpvotedIds] = useState<string[]>([])
@@ -683,6 +687,19 @@ export function CommunityView({
                 <Table2 className="w-4 h-4" />
                 Table
               </button>
+              <button
+                type="button"
+                onClick={() => setLayout('map')}
+                aria-pressed={layout === 'map'}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  layout === 'map'
+                    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <MapIcon className="w-4 h-4" />
+                Map
+              </button>
             </div>
           </div>
         </div>
@@ -928,6 +945,18 @@ export function CommunityView({
             Try resetting your filters or submit a new accessibility report.
           </p>
         </div>
+      ) : layout === 'map' ? (
+        <ReportsMap
+          items={filtered}
+          upvotedIds={upvotedIds}
+          onUpvote={(item) => {
+            const match = filtered.find((f) => f.id === item.id)
+            if (match) void handleUpvote(match)
+          }}
+          onOpenPlace={(item) => {
+            if (item.placeId) onOpenPlaceById(item.placeId)
+          }}
+        />
       ) : (
         <div className="space-y-6">
           {groups.map((group) => (

@@ -46,6 +46,8 @@ export function App() {
   const [exploreKey, setExploreKey] = useState(0)
   const [feedbackType, setFeedbackType] = useState<'feedback' | 'complaint'>('feedback')
   const [feedbackKey, setFeedbackKey] = useState(0)
+  const [reportsLayout, setReportsLayout] = useState<'list' | 'map'>('list')
+  const [reportsKey, setReportsKey] = useState(0)
   const [openPlaceId, setOpenPlaceId] = useState<string | null>(null)
   const [auditInitialPlaceId, setAuditInitialPlaceId] = useState<string | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
@@ -473,7 +475,12 @@ export function App() {
             setAuditInitialPlaceId(null)
             setActiveTab('audit')
           }}
-          onOpenCommunity={() => setActiveTab('community')}
+          onOpenCommunity={(layout = 'list') => {
+            setReportsLayout(layout)
+            setReportsKey((k) => k + 1)
+            setActiveTab('community')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
           onOpenFeedback={(t = 'feedback') => {
             setFeedbackType(t)
             setFeedbackKey((k) => k + 1)
@@ -528,10 +535,12 @@ export function App() {
 
       {activeTab === 'community' && (
         <CommunityView
+          key={reportsKey}
           updates={state.updates}
           localAudits={state.audits}
           neighbourhood={state.neighbourhood}
           currentUserId={session?.userId ?? null}
+          initialLayout={reportsLayout}
           onOpenReport={() => openHazardReport('damaged_footpath')}
           onOpenFeedback={() => {
             setFeedbackType('feedback')

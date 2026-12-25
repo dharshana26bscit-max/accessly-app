@@ -44,7 +44,7 @@ interface HomeViewProps {
   onOpenPlace: (place: Place) => void
   onToggleSave: (placeId: string) => void
   onStartAudit: () => void
-  onOpenCommunity: () => void
+  onOpenCommunity: (layout?: 'list' | 'map') => void
   onOpenFeedback: (type?: 'feedback' | 'complaint') => void
   onOpenProgress: () => void
   onOpenReport: (subtype?: IssueSubtype) => void
@@ -301,7 +301,7 @@ export function HomeView({
           accent="var(--bad)"
           accentBg="var(--bad-soft)"
           icon={<AlertTriangle className="w-4 h-4" />}
-          onClick={onOpenCommunity}
+          onClick={() => onOpenCommunity('map')}
         />
         <KpiCard
           label="Your Impact"
@@ -459,13 +459,22 @@ export function HomeView({
               Submit a tracked report with optional GPS pin and photo evidence.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenFeedback('complaint')}
-            className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
-          >
-            View all reports
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onOpenCommunity('map')}
+              className="text-xs font-extrabold text-[var(--accent)] hover:underline cursor-pointer"
+            >
+              Open issue map
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenCommunity('list')}
+              className="text-xs font-bold text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+            >
+              View list
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -648,14 +657,14 @@ export function HomeView({
             <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
               Recent activity
             </h2>
-            <button
-              type="button"
-              onClick={onOpenCommunity}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
-            >
-              Open feed
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+        <button
+          type="button"
+          onClick={() => onOpenCommunity('list')}
+          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
+        >
+          Open feed
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
           </div>
 
           <div className="app-card rounded-[1.5rem] divide-y divide-[var(--border)] overflow-hidden">
@@ -665,7 +674,7 @@ export function HomeView({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={onOpenCommunity}
+                  onClick={() => onOpenCommunity('list')}
                   className="w-full p-4 flex items-start gap-3 text-left hover:bg-[var(--surface-muted)]/60 transition-colors cursor-pointer"
                 >
                   <span
