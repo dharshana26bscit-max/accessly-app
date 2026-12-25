@@ -5,12 +5,16 @@ import {
   ClipboardCheck,
   Compass,
   Home,
+  LogIn,
+  LogOut,
   Menu,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import type { TabId } from '../types'
+import type { AuthSession, TabId } from '../types'
+import { getInitials } from '../utils/auth'
 
 interface NavShellProps {
   activeTab: TabId
@@ -18,8 +22,11 @@ interface NavShellProps {
   barrierCount: number
   activeA11yCount: number
   neighbourhood: string
+  session: AuthSession | null
   onOpenA11y: () => void
   onOpenReport: () => void
+  onOpenAuth: (mode: 'login' | 'register') => void
+  onSignOut: () => void
   children: React.ReactNode
 }
 
@@ -37,15 +44,20 @@ export function NavShell({
   barrierCount,
   activeA11yCount,
   neighbourhood,
+  session,
   onOpenA11y,
   onOpenReport,
+  onOpenAuth,
+  onSignOut,
   children,
 }: NavShellProps) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
 
   const navigate = (tab: TabId) => {
     onSelectTab(tab)
     setMenuOpen(false)
+    setAccountOpen(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -122,7 +134,7 @@ export function NavShell({
               type="button"
               onClick={onOpenA11y}
               aria-label={`Open accessibility tools${activeA11yCount > 0 ? `, ${activeA11yCount} active` : ''}`}
-              className={`relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+              className={`relative inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                 activeA11yCount > 0
                   ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
                   : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)]/50'
@@ -136,6 +148,72 @@ export function NavShell({
                 </span>
               )}
             </button>
+
+            {/* Account Menu / Sign In */}
+            {session ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen((v) => !v)}
+                  aria-expanded={accountOpen}
+                  aria-label={`Account menu for ${session.name}`}
+                  className="inline-flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]/50 transition-colors cursor-pointer"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-extrabold flex items-center justify-center">
+                    {getInitials(session.name)}
+                  </span>
+                  <span className="hidden sm:inline text-xs font-bold max-w-[92px] truncate">
+                    {session.name.split(' ')[0]}
+                  </span>
+                </button>
+
+                {accountOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-[var(--shadow-float)] p-2 z-50 animate-fade-in"
+                  >
+                    <div className="px-3 py-2.5 border-b border-[var(--border)] mb-1">
+                      <div className="text-sm font-extrabold truncate">{session.name}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">{session.email}</div>
+                      <div className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-bold">
+                        <ShieldCheck className="w-3 h-3" />
+                        Source verified
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => navigate('progress')}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                    >
+                      <Award className="w-4 h-4 text-[var(--accent)]" />
+                      Progress & Security
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountOpen(false)
+                        onSignOut()
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-[var(--bad)] hover:bg-[var(--bad-soft)] cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      Sign Out
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenAuth('login')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                Sign In
+              </button>
+            )}
 
             {/* Mobile Drawer Trigger */}
             <button
@@ -182,29 +260,74 @@ export function NavShell({
               })}
             </nav>
 
-            <div className="mt-3 pt-3 border-t border-[var(--border)] flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false)
-                  onOpenReport()
-                }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[var(--bad-soft)] text-[var(--bad)] text-xs font-extrabold cursor-pointer"
-              >
-                <AlertTriangle className="w-4 h-4" />
-                Report Barrier
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false)
-                  onOpenA11y()
-                }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-extrabold cursor-pointer"
-              >
-                <Accessibility className="w-4 h-4" />
-                Accessibility Tools
-              </button>
+            <div className="mt-3 pt-3 border-t border-[var(--border)] flex flex-col gap-2">
+              {session ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface-muted)]">
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold truncate">{session.name}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] truncate">{session.email}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onSignOut()
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bad-soft)] text-[var(--bad)] text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Sign Out
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onOpenAuth('login')
+                    }}
+                    className="py-2.5 px-3 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onOpenAuth('register')
+                    }}
+                    className="py-2.5 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] text-xs font-extrabold cursor-pointer"
+                  >
+                    Create Account
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onOpenReport()
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[var(--bad-soft)] text-[var(--bad)] text-xs font-extrabold cursor-pointer"
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                  Report Barrier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onOpenA11y()
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-extrabold cursor-pointer"
+                >
+                  <Accessibility className="w-4 h-4" />
+                  Accessibility Tools
+                </button>
+              </div>
             </div>
           </div>
         )}

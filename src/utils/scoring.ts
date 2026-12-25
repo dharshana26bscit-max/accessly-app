@@ -49,7 +49,9 @@ export function scoreTone(score: number): {
 
 export function computeBadges(state: AppState): BadgeDef[] {
   const auditsCount = state.audits.length
-  const reportsCount = state.updates.filter((u) => u.author === 'You' && u.type === 'barrier').length
+  const reportsCount = state.updates.filter(
+    (u) => (u.submittedByMe || u.author === 'You') && u.type === 'barrier',
+  ).length
   const verificationsCount =
     state.verifiedPlaceIds.length + state.updates.filter((u) => u.confirmedByMe).length
   const sensoryAudits = state.audits.filter((a) => a.ratings.sensory === 'yes').length
@@ -109,7 +111,9 @@ export function computeBadges(state: AppState): BadgeDef[] {
 
 export function computePoints(state: AppState): number {
   const auditPoints = state.audits.reduce((sum, a) => sum + a.pointsEarned, 0)
-  const reportPoints = state.updates.filter((u) => u.author === 'You' && u.type === 'barrier').length * 25
+  const reportPoints =
+    state.updates.filter((u) => (u.submittedByMe || u.author === 'You') && u.type === 'barrier')
+      .length * 25
   const verifyPoints =
     state.verifiedPlaceIds.length * 10 + state.updates.filter((u) => u.confirmedByMe).length * 5
   return auditPoints + reportPoints + verifyPoints

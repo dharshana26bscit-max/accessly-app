@@ -7,9 +7,12 @@ import {
   Contrast,
   Footprints,
   Heart,
+  LogIn,
+  LogOut,
   Moon,
   RotateCcw,
   Shield,
+  ShieldCheck,
   Sparkles,
   Sun,
   Trash2,
@@ -17,7 +20,14 @@ import {
   ZapOff,
 } from 'lucide-react'
 import { useState } from 'react'
-import type { AccessibilitySettings, AppState, BadgeDef, Place } from '../types'
+import type {
+  AccessibilitySettings,
+  AppState,
+  AuthSession,
+  BadgeDef,
+  Place,
+} from '../types'
+import { formatSessionExpiry, getInitials } from '../utils/auth'
 import {
   computeBadges,
   computePoints,
@@ -29,12 +39,15 @@ import { CategoryIcon } from './Icons'
 
 interface ProgressViewProps {
   state: AppState
+  session: AuthSession | null
   onUpdateSettings: (patch: Partial<AccessibilitySettings>) => void
   onOpenPlace: (place: Place) => void
   onToggleSave: (placeId: string) => void
   onDeleteAudit: (auditId: string) => void
   onResetDemoData: () => void
   onStartAudit: () => void
+  onOpenAuth: (mode: 'login' | 'register') => void
+  onSignOut: () => void
 }
 
 function BadgeGlyph({ icon }: { icon: BadgeDef['icon'] }) {
@@ -56,12 +69,15 @@ function BadgeGlyph({ icon }: { icon: BadgeDef['icon'] }) {
 
 export function ProgressView({
   state,
+  session,
   onUpdateSettings,
   onOpenPlace,
   onToggleSave,
   onDeleteAudit,
   onResetDemoData,
   onStartAudit,
+  onOpenAuth,
+  onSignOut,
 }: ProgressViewProps) {
   const [section, setSection] = useState<'audits' | 'saved' | 'badges' | 'settings'>('audits')
   const [confirmReset, setConfirmReset] = useState(false)
@@ -82,6 +98,69 @@ export function ProgressView({
           Track check-ins, bookmarked spots, badges, and display preferences.
         </p>
       </header>
+
+      {/* Account & Source Authentication Status */}
+      <section className="app-card rounded-[1.75rem] p-5">
+        {session ? (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center font-extrabold text-sm shrink-0">
+                {getInitials(session.name)}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-extrabold truncate">{session.name}</h2>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--good-soft)] text-[var(--good)] text-[10px] font-extrabold">
+                    <ShieldCheck className="w-3 h-3" />
+                    Source Verified
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                  {session.email} · {session.role} · Session {formatSessionExpiry(session.expiresAt)}
+                </p>
+                <p className="text-[11px] font-mono text-[var(--text-subtle)] truncate mt-0.5">
+                  Origin: {session.sourceOrigin} · Nonce: {session.nonce.slice(0, 10)}…
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold text-[var(--bad)] hover:bg-[var(--bad-soft)] transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold">Browsing as Guest</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Sign in or create a source-verified account to sign your check-ins and barrier alerts.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenAuth('register')}
+                className="px-3.5 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold text-[var(--text)] hover:border-[var(--accent)] cursor-pointer"
+              >
+                Create Account
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenAuth('login')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Sign In
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Contributor Impact Card */}
       <section className="app-card rounded-[1.75rem] p-5 space-y-4">

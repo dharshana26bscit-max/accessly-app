@@ -1,5 +1,37 @@
 export type TabId = 'home' | 'explore' | 'audit' | 'community' | 'progress'
 
+export type MemberRole = 'Resident' | 'Accessibility Advocate' | 'Caregiver' | 'Local Venue'
+
+export interface AuthUser {
+  id: string
+  name: string
+  email: string
+  neighbourhood: string
+  role: MemberRole
+  passwordHash: string
+  saltHex: string
+  iterations: number
+  sourceVerified: boolean
+  verifiedAt?: string
+  createdAt: string
+  authSource: string // origin bound at registration time
+}
+
+export interface AuthSession {
+  token: string
+  nonce: string
+  userId: string
+  email: string
+  name: string
+  role: MemberRole
+  neighbourhood: string
+  sourceOrigin: string
+  sourceVerified: boolean
+  issuedAt: number
+  expiresAt: number
+  rememberMe: boolean
+}
+
 export type FeatureKey =
   | 'stepFree'
   | 'wideDoor'
@@ -83,6 +115,7 @@ export interface CommunityUpdate {
   createdAt: string
   confirmations: number
   confirmedByMe?: boolean
+  submittedByMe?: boolean
   severity?: Severity
   resolved?: boolean
   placeId?: string

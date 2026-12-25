@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityDrawer } from './components/AccessibilityDrawer'
 import { AuditView } from './components/AuditView'
+import { AuthView } from './components/AuthView'
 import { CommunityView } from './components/CommunityView'
 import { ExploreView } from './components/ExploreView'
 import { HomeView } from './components/HomeView'
@@ -15,16 +16,21 @@ import type {
   AppState,
   AuditRating,
   AuditRecord,
+  AuthSession,
   FeatureKey,
   Place,
   PlaceCategory,
   Severity,
   TabId,
 } from './types'
+import { clearSession, ensureSeedUser, loadValidSession } from './utils/auth'
 import { clearState, loadState, saveState } from './utils/storage'
 
 export function App() {
   const [state, setState] = useState<AppState>(() => loadState())
+  const [session, setSession] = useState<AuthSession | null>(() => loadValidSession())
+  const [authScreenOpen, setAuthScreenOpen] = useState<boolean>(() => !loadValidSession())
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [activeTab, setActiveTab] = useState<TabId>('home')
   const [exploreFeature, setExploreFeature] = useState<FeatureKey | 'all'>('all')
   const [exploreKey, setExploreKey] = useState(0)
@@ -34,6 +40,11 @@ export function App() {
   const [a11yOpen, setA11yOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
+
+  // Seed default hashed demo account once on startup
+  useEffect(() => {
+    void ensureSeedUser()
+  }, [])
 
   // Persist offline to localStorage
   useEffect(() => {
@@ -165,7 +176,7 @@ export function App() {
           const mergedFeatures = Array.from(new Set([...p.features, ...yesFeatures]))
           const newReview = {
             id: `rev-${Date.now()}`,
-            author: 'You',
+            author: authorLabel,
             date: 'Just now',
             score: payload.score,
             note: payload.note || 'Completed a fresh accessibility check-in.',
@@ -202,7 +213,7 @@ export function App() {
           reviews: [
             {
               id: `rev-${Date.now()}`,
-              author: 'You',
+              author: authorLabel,
               date: 'Just now',
               score: payload.score,
               note: payload.note || 'Added this spot to Accessly with a fresh check-in.',
@@ -224,10 +235,11 @@ export function App() {
           (payload.barrierTags.length > 0
             ? `Flagged: ${payload.barrierTags.join(', ')}.`
             : 'Verified current access conditions and updated the community score.'),
-        author: 'You',
+        author: authorLabel,
         createdAt: 'Just now',
         confirmations: 1,
         confirmedByMe: false,
+        submittedByMe: true,
         placeId: newRecord.placeId,
         score: payload.score,
       }
@@ -261,10 +273,11 @@ export function App() {
           location: payload.location,
           neighbourhood: payload.neighbourhood,
           description: payload.description,
-          author: 'You',
+          author: authorLabel,
           createdAt: 'Just now',
           confirmations: 1,
           confirmedByMe: false,
+          submittedByMe: true,
           severity: payload.severity,
           resolved: false,
         },
@@ -313,10 +326,63 @@ export function App() {
     }))
   }
 
+  const handleOpenAuth = (mode: 'login' | 'register') => {
+    setAuthMode(mode)
+    setAuthScreenOpen(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleAuthenticated = (nextSession: AuthSession, isNewAccount: boolean) => {
+    setSession(nextSession)
+    setAuthScreenOpen(false)
+    setActiveTab('home')
+    if (isNewAccount) {
+      setState((prev) => ({ ...prev, neighbourhood: nextSession.neighbourhood }))
+      showToast(`Welcome to Accessly, ${nextSession.name.split(' ')[0]}! Account verified.`)
+    } else {
+      showToast(`Signed in as ${nextSession.name}`)
+    }
+  }
+
+  const handleSignOut = () => {
+    clearSession()
+    setSession(null)
+    setAuthMode('login')
+    setAuthScreenOpen(true)
+    showToast('Signed out safely')
+  }
+
+  const authorLabel = session ? session.name : 'You'
+
   const handleResetDemoData = () => {
     clearState()
     setState(INITIAL_STATE)
     showToast('Demo data restored')
+  }
+
+  if (authScreenOpen) {
+    return (
+      <>
+        <AuthView
+          key={authMode}
+          initialMode={authMode}
+          activeA11yCount={activeA11yCount}
+          onOpenA11y={() => setA11yOpen(true)}
+          onAuthenticated={handleAuthenticated}
+          onContinueAsGuest={() => {
+            setAuthScreenOpen(false)
+            setActiveTab('home')
+          }}
+        />
+        <AccessibilityDrawer
+          open={a11yOpen}
+          settings={state.settings}
+          onClose={() => setA11yOpen(false)}
+          onUpdate={handleUpdateSettings}
+        />
+        <Toast message={toast} onDismiss={() => setToast(null)} />
+      </>
+    )
   }
 
   return (
@@ -326,8 +392,11 @@ export function App() {
       barrierCount={activeBarriers}
       activeA11yCount={activeA11yCount}
       neighbourhood={state.neighbourhood}
+      session={session}
       onOpenA11y={() => setA11yOpen(true)}
       onOpenReport={() => setReportOpen(true)}
+      onOpenAuth={handleOpenAuth}
+      onSignOut={handleSignOut}
     >
       {activeTab === 'home' && (
         <HomeView
@@ -394,6 +463,7 @@ export function App() {
       {activeTab === 'progress' && (
         <ProgressView
           state={state}
+          session={session}
           onUpdateSettings={handleUpdateSettings}
           onOpenPlace={(p) => setOpenPlaceId(p.id)}
           onToggleSave={handleToggleSave}
@@ -403,6 +473,8 @@ export function App() {
             setAuditInitialPlaceId(null)
             setActiveTab('audit')
           }}
+          onOpenAuth={handleOpenAuth}
+          onSignOut={handleSignOut}
         />
       )}
 
