@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AccessibilityDrawer } from './components/AccessibilityDrawer'
 import { AuditView } from './components/AuditView'
 import { CommunityView } from './components/CommunityView'
 import { ExploreView } from './components/ExploreView'
+import { HomeView } from './components/HomeView'
 import { NavShell } from './components/NavShell'
 import { PlaceDetailModal } from './components/PlaceDetailModal'
 import { ProgressView } from './components/ProgressView'
@@ -23,10 +25,13 @@ import { clearState, loadState, saveState } from './utils/storage'
 
 export function App() {
   const [state, setState] = useState<AppState>(() => loadState())
-  const [activeTab, setActiveTab] = useState<TabId>('explore')
+  const [activeTab, setActiveTab] = useState<TabId>('home')
+  const [exploreFeature, setExploreFeature] = useState<FeatureKey | 'all'>('all')
+  const [exploreKey, setExploreKey] = useState(0)
   const [openPlaceId, setOpenPlaceId] = useState<string | null>(null)
   const [auditInitialPlaceId, setAuditInitialPlaceId] = useState<string | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
+  const [a11yOpen, setA11yOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
 
@@ -42,7 +47,26 @@ export function App() {
     root.setAttribute('data-contrast', state.settings.highContrast ? 'high' : 'normal')
     root.setAttribute('data-text-scale', state.settings.largeText ? 'large' : 'normal')
     root.setAttribute('data-motion', state.settings.reducedMotion ? 'reduced' : 'normal')
+    root.setAttribute(
+      'data-spacing',
+      state.settings.comfortableSpacing ? 'comfortable' : 'normal',
+    )
   }, [state.settings])
+
+  const activeA11yCount = [
+    state.settings.theme === 'dark',
+    state.settings.largeText,
+    state.settings.highContrast,
+    state.settings.reducedMotion,
+    Boolean(state.settings.comfortableSpacing),
+  ].filter(Boolean).length
+
+  const handleOpenExploreWithFeature = (feature: FeatureKey | 'all') => {
+    setExploreFeature(feature)
+    setExploreKey((k) => k + 1)
+    setActiveTab('explore')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
@@ -300,14 +324,38 @@ export function App() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       barrierCount={activeBarriers}
+      activeA11yCount={activeA11yCount}
+      neighbourhood={state.neighbourhood}
+      onOpenA11y={() => setA11yOpen(true)}
+      onOpenReport={() => setReportOpen(true)}
     >
+      {activeTab === 'home' && (
+        <HomeView
+          state={state}
+          onSelectNeighbourhood={(n) => setState((prev) => ({ ...prev, neighbourhood: n }))}
+          onUpdateSettings={handleUpdateSettings}
+          onOpenExploreWithFeature={handleOpenExploreWithFeature}
+          onOpenPlace={(p) => setOpenPlaceId(p.id)}
+          onToggleSave={handleToggleSave}
+          onStartAudit={() => {
+            setAuditInitialPlaceId(null)
+            setActiveTab('audit')
+          }}
+          onOpenCommunity={() => setActiveTab('community')}
+          onOpenProgress={() => setActiveTab('progress')}
+          onOpenReport={() => setReportOpen(true)}
+        />
+      )}
+
       {activeTab === 'explore' && (
         <ExploreView
+          key={exploreKey}
           neighbourhood={state.neighbourhood}
           onSelectNeighbourhood={(n) => setState((prev) => ({ ...prev, neighbourhood: n }))}
           places={state.places}
           savedIds={state.savedPlaceIds}
           activeBarriers={activeBarriers}
+          initialFeature={exploreFeature}
           onToggleSave={handleToggleSave}
           onOpenPlace={(p) => setOpenPlaceId(p.id)}
           onQuickAudit={() => {
@@ -376,6 +424,13 @@ export function App() {
           onSubmit={handleReportBarrier}
         />
       )}
+
+      <AccessibilityDrawer
+        open={a11yOpen}
+        settings={state.settings}
+        onClose={() => setA11yOpen(false)}
+        onUpdate={handleUpdateSettings}
+      />
 
       <Toast message={toast} onDismiss={() => setToast(null)} />
     </NavShell>

@@ -95,6 +95,12 @@
   font-size: 112%;
 }
 
+:root[data-spacing="comfortable"] body {
+  letter-spacing: 0.025em;
+  word-spacing: 0.08em;
+  line-height: 1.65;
+}
+
 :root[data-motion="reduced"] *,
 :root[data-motion="reduced"] *::before,
 :root[data-motion="reduced"] *::after {

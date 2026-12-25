@@ -124,6 +124,7 @@ export const INITIAL_STATE: AppState = {
     largeText: false,
     highContrast: false,
     reducedMotion: false,
+    comfortableSpacing: false,
   },
   places: [
     {

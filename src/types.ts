@@ -1,4 +1,4 @@
-export type TabId = 'explore' | 'audit' | 'community' | 'progress'
+export type TabId = 'home' | 'explore' | 'audit' | 'community' | 'progress'
 
 export type FeatureKey =
   | 'stepFree'
@@ -94,6 +94,7 @@ export interface AccessibilitySettings {
   largeText: boolean
   highContrast: boolean
   reducedMotion: boolean
+  comfortableSpacing?: boolean
 }
 
 export interface AppState {

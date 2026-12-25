@@ -1,4 +1,5 @@
 import {
+  AlignJustify,
   Award,
   Bookmark,
   CheckCircle2,
@@ -372,6 +373,13 @@ export function ProgressView({
               description="Strengthens borders, ink contrast, and interactive highlights."
               checked={state.settings.highContrast}
               onChange={(checked) => onUpdateSettings({ highContrast: checked })}
+            />
+            <SettingToggle
+              icon={<AlignJustify className="w-4 h-4" />}
+              title="Reading Spacing"
+              description="Adds gentle letter and line spacing for easier scanning."
+              checked={Boolean(state.settings.comfortableSpacing)}
+              onChange={(checked) => onUpdateSettings({ comfortableSpacing: checked })}
             />
             <SettingToggle
               icon={<ZapOff className="w-4 h-4" />}

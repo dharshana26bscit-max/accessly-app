@@ -26,6 +26,7 @@ interface ExploreViewProps {
   places: Place[]
   savedIds: string[]
   activeBarriers: number
+  initialFeature?: FeatureKey | 'all'
   onToggleSave: (placeId: string) => void
   onOpenPlace: (place: Place) => void
   onQuickAudit: () => void
@@ -48,13 +49,14 @@ export function ExploreView({
   places,
   savedIds,
   activeBarriers,
+  initialFeature = 'all',
   onToggleSave,
   onOpenPlace,
   onQuickAudit,
   onOpenReport,
 }: ExploreViewProps) {
   const [query, setQuery] = useState('')
-  const [activeFeature, setActiveFeature] = useState<FeatureKey | 'all'>('all')
+  const [activeFeature, setActiveFeature] = useState<FeatureKey | 'all'>(initialFeature)
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list')
 
   const areaPlaces = useMemo(() => {
