@@ -19,7 +19,10 @@ const COOKIE_NAME = 'accessly_session'
 const SESSION_SHORT_MS = 2 * 60 * 60 * 1000 // 2 hours
 const SESSION_REMEMBER_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 const OTP_EXPIRY_MS = 3 * 60 * 1000 // 3 minutes
-const MAX_BODY_BYTES = 512 * 1024 // Allows optional compressed JPEG/WebP photo evidence
+const MAX_BODY_BYTES = 2 * 1024 * 1024 // Allows up to 4 compressed photo attachments
+const MAX_PHOTOS_PER_SUBMISSION = 4
+const MAX_SINGLE_PHOTO_CHARS = 360_000
+const PHOTO_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ALLOWED_ROLES = new Set([
@@ -62,7 +65,30 @@ function safeParseTags(raw) {
   }
 }
 
+function getSubmissionPhotos(row) {
+  const rows = db
+    .prepare(
+      `SELECT id, data_url, caption, sort_order
+       FROM submission_photos
+       WHERE submission_id = ?
+       ORDER BY sort_order ASC`,
+    )
+    .all(row.id)
+  if (rows.length > 0) {
+    return rows.map((p) => ({
+      id: p.id,
+      dataUrl: p.data_url,
+      caption: p.caption ?? '',
+    }))
+  }
+  if (row.photo_data) {
+    return [{ id: `legacy-${row.id}`, dataUrl: row.photo_data, caption: '' }]
+  }
+  return []
+}
+
 function toSubmissionDto(row, includeEmail = false) {
+  const photos = getSubmissionPhotos(row)
   return {
     id: row.id,
     referenceCode: row.reference_code,
@@ -81,7 +107,8 @@ function toSubmissionDto(row, includeEmail = false) {
     obstructionTags: safeParseTags(row.obstruction_tags),
     latitude: typeof row.latitude === 'number' ? row.latitude : null,
     longitude: typeof row.longitude === 'number' ? row.longitude : null,
-    photoData: row.photo_data ?? null,
+    photoData: photos[0]?.dataUrl ?? row.photo_data ?? null,
+    photos,
     status: row.status,
     adminNote: row.admin_note,
     upvotes: row.upvotes,
@@ -921,11 +948,33 @@ const server = createServer(async (req, res) => {
           ? body.longitude
           : null
 
-      let photoData = null
-      if (typeof body.photoData === 'string' && body.photoData.length > 0) {
+      // Validate optional multi-photo array OR legacy single photoData field
+      const validatedPhotos = []
+      if (Array.isArray(body.photos) && body.photos.length > 0) {
+        if (body.photos.length > MAX_PHOTOS_PER_SUBMISSION) {
+          sendJson(res, 400, {
+            ok: false,
+            error: `You can upload up to ${MAX_PHOTOS_PER_SUBMISSION} photos per report.`,
+          })
+          return
+        }
+        for (const item of body.photos) {
+          const dataUrl = typeof item?.dataUrl === 'string' ? item.dataUrl : ''
+          const caption =
+            typeof item?.caption === 'string' ? item.caption.trim().slice(0, 200) : ''
+          if (!PHOTO_DATA_URL_RE.test(dataUrl) || dataUrl.length > MAX_SINGLE_PHOTO_CHARS) {
+            sendJson(res, 400, {
+              ok: false,
+              error: 'Each photo must be a compressed JPEG, PNG, or WebP image under 270 KB.',
+            })
+            return
+          }
+          validatedPhotos.push({ dataUrl, caption })
+        }
+      } else if (typeof body.photoData === 'string' && body.photoData.length > 0) {
         if (
-          !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.photoData) ||
-          body.photoData.length > 360_000
+          !PHOTO_DATA_URL_RE.test(body.photoData) ||
+          body.photoData.length > MAX_SINGLE_PHOTO_CHARS
         ) {
           sendJson(res, 400, {
             ok: false,
@@ -933,8 +982,9 @@ const server = createServer(async (req, res) => {
           })
           return
         }
-        photoData = body.photoData
+        validatedPhotos.push({ dataUrl: body.photoData, caption: '' })
       }
+      const photoData = validatedPhotos[0]?.dataUrl ?? null
 
       const authorName = activeUser
         ? isAnonymous
@@ -1017,6 +1067,23 @@ const server = createServer(async (req, res) => {
         nowIso,
         nowIso,
       )
+
+      if (validatedPhotos.length > 0) {
+        const insertPhoto = db.prepare(
+          `INSERT INTO submission_photos (id, submission_id, data_url, caption, sort_order, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        validatedPhotos.forEach((photo, idx) => {
+          insertPhoto.run(
+            `pho-${generateHex(8)}`,
+            id,
+            photo.dataUrl,
+            photo.caption || null,
+            idx,
+            nowIso,
+          )
+        })
+      }
 
       logAuthEvent({
         userId: activeUser ? activeUser.user_id : null,

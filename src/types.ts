@@ -8,6 +8,12 @@ export type IssueSubtype =
 export type SubmissionStatus = 'open' | 'in_review' | 'resolved' | 'dismissed'
 export type SubmissionSeverity = 'low' | 'medium' | 'high' | 'critical'
 
+export interface SubmissionPhoto {
+  id: string
+  dataUrl: string
+  caption: string
+}
+
 export interface AccessibilitySubmission {
   id: string
   referenceCode: string
@@ -27,6 +33,7 @@ export interface AccessibilitySubmission {
   latitude?: number | null
   longitude?: number | null
   photoData?: string | null
+  photos?: SubmissionPhoto[]
   status: SubmissionStatus
   adminNote: string | null
   upvotes: number

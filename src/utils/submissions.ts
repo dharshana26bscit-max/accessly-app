@@ -177,6 +177,7 @@ export async function createSubmission(payload: {
   latitude?: number | null
   longitude?: number | null
   photoData?: string | null
+  photos?: { dataUrl: string; caption: string }[]
   anonymous?: boolean
   authorName?: string
   authorEmail?: string

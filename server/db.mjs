@@ -108,12 +108,23 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS submission_photos (
+    id TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL,
+    data_url TEXT NOT NULL,
+    caption TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
   CREATE INDEX IF NOT EXISTS idx_submissions_status ON submissions(status);
   CREATE INDEX IF NOT EXISTS idx_submissions_type ON submissions(type);
   CREATE INDEX IF NOT EXISTS idx_submissions_area ON submissions(neighbourhood);
+  CREATE INDEX IF NOT EXISTS idx_submission_photos_sub ON submission_photos(submission_id);
 `)
 
 // Safe additive migration for existing SQLite databases created before prompt 7
