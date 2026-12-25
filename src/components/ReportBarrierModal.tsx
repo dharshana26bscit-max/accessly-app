@@ -2,16 +2,14 @@ import {
   Accessibility,
   AlertTriangle,
   Ban,
-  Camera,
   CheckCircle2,
   Construction,
   LocateFixed,
   MapPin,
   Send,
-  Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NEIGHBOURHOODS } from '../data/seed'
 import type {
   AccessibilitySubmission,
@@ -24,6 +22,8 @@ import {
   SEVERITY_META,
   createSubmission,
 } from '../utils/submissions'
+import { PhotoGallery } from './PhotoGallery'
+import { type DraftPhoto, PhotoUploader } from './PhotoUploader'
 
 interface ReportBarrierModalProps {
   open: boolean
@@ -60,52 +60,6 @@ const SUBTYPE_CARDS: {
   },
 ]
 
-function compressImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('Could not read image file.'))
-    reader.onload = () => {
-      const img = new Image()
-      img.onerror = () => reject(new Error('Invalid image file.'))
-      img.onload = () => {
-        const maxDim = 800
-        let { width, height } = img
-        if (width > maxDim || height > maxDim) {
-          if (width >= height) {
-            height = Math.round((height * maxDim) / width)
-            width = maxDim
-          } else {
-            width = Math.round((width * maxDim) / height)
-            height = maxDim
-          }
-        }
-        const canvas = document.createElement('canvas')
-        canvas.width = width
-        canvas.height = height
-        const ctx = canvas.getContext('2d')
-        if (!ctx) {
-          reject(new Error('Canvas compression unavailable.'))
-          return
-        }
-        ctx.drawImage(img, 0, 0, width, height)
-        let quality = 0.74
-        let dataUrl = canvas.toDataURL('image/jpeg', quality)
-        while (dataUrl.length > 340_000 && quality > 0.35) {
-          quality -= 0.1
-          dataUrl = canvas.toDataURL('image/jpeg', quality)
-        }
-        if (dataUrl.length > 350_000) {
-          reject(new Error('Image is still too large after compression. Try a simpler photo.'))
-          return
-        }
-        resolve(dataUrl)
-      }
-      img.src = String(reader.result)
-    }
-    reader.readAsDataURL(file)
-  })
-}
-
 export function ReportBarrierModal({
   open,
   session,
@@ -115,7 +69,6 @@ export function ReportBarrierModal({
   onSubmitted,
 }: ReportBarrierModalProps) {
   const validArea = defaultNeighbourhood === 'All Areas' ? 'Maplewood' : defaultNeighbourhood
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [subtype, setSubtype] = useState<IssueSubtype>(initialSubtype)
   const [title, setTitle] = useState('')
@@ -128,8 +81,7 @@ export function ReportBarrierModal({
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null)
   const [gpsLoading, setGpsLoading] = useState(false)
   const [gpsMessage, setGpsMessage] = useState<string | null>(null)
-  const [photoData, setPhotoData] = useState<string | null>(null)
-  const [photoError, setPhotoError] = useState<string | null>(null)
+  const [photos, setPhotos] = useState<DraftPhoto[]>([])
   const [anonymous, setAnonymous] = useState(false)
   const [guestName, setGuestName] = useState('')
   const [guestEmail, setGuestEmail] = useState('')
@@ -187,23 +139,6 @@ export function ReportBarrierModal({
     )
   }
 
-  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setPhotoError(null)
-    if (!file.type.startsWith('image/')) {
-      setPhotoError('Please choose a JPEG, PNG, or WebP image file.')
-      return
-    }
-    try {
-      const compressed = await compressImageToDataUrl(file)
-      setPhotoData(compressed)
-    } catch (err) {
-      setPhotoError(err instanceof Error ? err.message : 'Could not process image.')
-    }
-  }
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -236,7 +171,7 @@ export function ReportBarrierModal({
         obstructionTags: selectedTags,
         latitude: coords?.lat ?? null,
         longitude: coords?.lng ?? null,
-        photoData,
+        photos: photos.map((p) => ({ dataUrl: p.dataUrl, caption: p.caption.trim() })),
         anonymous: session ? anonymous : false,
         authorName: session ? undefined : guestName.trim() || undefined,
         authorEmail: session ? undefined : guestEmail.trim() || undefined,
@@ -315,13 +250,12 @@ export function ReportBarrierModal({
               </p>
             </div>
 
-            {receipt.photoData && (
-              <img
-                src={receipt.photoData}
-                alt={`Attached evidence for ${receipt.title}`}
-                className="w-full max-h-48 object-cover rounded-2xl border border-[var(--border)]"
-              />
-            )}
+            <PhotoGallery
+              photos={receipt.photos}
+              fallbackPhotoData={receipt.photoData}
+              title={receipt.title}
+              compact
+            />
 
             <button
               type="button"
@@ -551,52 +485,13 @@ export function ReportBarrierModal({
               />
             </div>
 
-            {/* Optional Photo Attachment */}
-            <div className="p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-dashed border-[var(--border-strong)] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold">Photo evidence (optional)</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Auto-compressed before saving to SQLite
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold hover:border-[var(--accent)] cursor-pointer shrink-0"
-                >
-                  <Camera className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  {photoData ? 'Replace' : 'Add Photo'}
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) => void handlePhotoChange(e)}
-                  className="hidden"
-                />
-              </div>
-              {photoError && (
-                <p className="text-[11px] font-bold text-[var(--bad)]">{photoError}</p>
-              )}
-              {photoData && (
-                <div className="relative">
-                  <img
-                    src={photoData}
-                    alt="Selected hazard evidence preview"
-                    className="w-full max-h-40 object-cover rounded-xl border border-[var(--border)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setPhotoData(null)}
-                    aria-label="Remove attached photo"
-                    className="absolute top-2 right-2 p-1.5 rounded-full bg-black/70 text-white hover:bg-black cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* Multi-Photo Evidence & Per-Photo Descriptions */}
+            <PhotoUploader
+              photos={photos}
+              onChange={setPhotos}
+              label="Photos & descriptions (optional)"
+              hint="Upload up to 4 compressed photos — add a description for each shot."
+            />
 
             {/* Identity / Privacy */}
             {session ? (

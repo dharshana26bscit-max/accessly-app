@@ -29,6 +29,8 @@ import {
   formatRelativeDate,
   upvoteSubmission,
 } from '../utils/submissions'
+import { PhotoGallery } from './PhotoGallery'
+import { type DraftPhoto, PhotoUploader } from './PhotoUploader'
 
 interface FeedbackViewProps {
   session: AuthSession | null
@@ -58,6 +60,7 @@ export function FeedbackView({
     initialType === 'complaint' ? 'high' : 'low',
   )
   const [description, setDescription] = useState('')
+  const [photos, setPhotos] = useState<DraftPhoto[]>([])
   const [anonymous, setAnonymous] = useState(false)
   const [guestName, setGuestName] = useState('')
   const [guestEmail, setGuestEmail] = useState('')
@@ -139,6 +142,7 @@ export function FeedbackView({
         neighbourhood,
         severity,
         description: description.trim(),
+        photos: photos.map((p) => ({ dataUrl: p.dataUrl, caption: p.caption.trim() })),
         anonymous: session ? anonymous : false,
         authorName: session ? undefined : guestName.trim() || undefined,
         authorEmail: session ? undefined : guestEmail.trim() || undefined,
@@ -154,6 +158,7 @@ export function FeedbackView({
       setTitle('')
       setLocation('')
       setDescription('')
+      setPhotos([])
       setAnonymous(false)
       setGuestName('')
       setGuestEmail('')
@@ -450,6 +455,13 @@ export function FeedbackView({
               />
             </div>
 
+            <PhotoUploader
+              photos={photos}
+              onChange={setPhotos}
+              label="Photos & descriptions (optional)"
+              hint="Attach up to 4 photos showing the issue, with a caption for each."
+            />
+
             {session ? (
               <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer select-none">
                 <input
@@ -670,13 +682,11 @@ export function FeedbackView({
                       </div>
                     )}
 
-                    {item.photoData && (
-                      <img
-                        src={item.photoData}
-                        alt={`Photo reported for ${item.title}`}
-                        className="w-full max-h-56 object-cover rounded-2xl border border-[var(--border)]"
-                      />
-                    )}
+                    <PhotoGallery
+                      photos={item.photos}
+                      fallbackPhotoData={item.photoData}
+                      title={item.title}
+                    />
 
                     {typeof item.latitude === 'number' && typeof item.longitude === 'number' && (
                       <a

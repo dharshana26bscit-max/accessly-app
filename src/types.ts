@@ -109,6 +109,9 @@ export interface AdminOverviewStats {
   activeSessions: number
   auditEventsCount: number
   pendingCodes: number
+  submissionsCount?: number
+  photosCount?: number
+  checkInAuditsCount?: number
   dbFile: string
   byRole: { role: string; count: number }[]
   byNeighbourhood: { neighbourhood: string; count: number }[]

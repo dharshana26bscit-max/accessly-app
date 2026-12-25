@@ -1,5 +1,6 @@
 import type {
   AccessibilitySubmission,
+  AuditRecord,
   IssueSubtype,
   SubmissionSeverity,
   SubmissionStatus,
@@ -279,4 +280,31 @@ export function formatRelativeDate(iso: string): string {
   const days = Math.floor(hrs / 24)
   if (days < 7) return `${days}d ago`
   return new Date(iso).toLocaleDateString()
+}
+
+export async function fetchAuditsFromDb(): Promise<AuditRecord[] | null> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    audits?: AuditRecord[]
+  }>('/audits', { method: 'GET' })
+  if (networkError || status !== 200 || !data?.ok || !Array.isArray(data.audits)) {
+    return null
+  }
+  return data.audits
+}
+
+export async function saveAuditToDb(audit: AuditRecord): Promise<boolean> {
+  const { status, data, networkError } = await request<{ ok: boolean }>('/audits', {
+    method: 'POST',
+    body: JSON.stringify(audit),
+  })
+  return !networkError && status === 201 && Boolean(data?.ok)
+}
+
+export async function deleteAuditFromDb(auditId: string): Promise<boolean> {
+  const { status, data, networkError } = await request<{ ok: boolean }>(
+    `/audits/${encodeURIComponent(auditId)}`,
+    { method: 'DELETE' },
+  )
+  return !networkError && status === 200 && Boolean(data?.ok)
 }

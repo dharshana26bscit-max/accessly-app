@@ -118,6 +118,22 @@ db.exec(`
     FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS accessibility_audits (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    author_name TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    place_name TEXT NOT NULL,
+    neighbourhood TEXT NOT NULL,
+    category TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    ratings_json TEXT NOT NULL,
+    note TEXT,
+    barrier_tags_json TEXT,
+    points_earned INTEGER NOT NULL DEFAULT 40,
+    created_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
@@ -125,6 +141,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_submissions_type ON submissions(type);
   CREATE INDEX IF NOT EXISTS idx_submissions_area ON submissions(neighbourhood);
   CREATE INDEX IF NOT EXISTS idx_submission_photos_sub ON submission_photos(submission_id);
+  CREATE INDEX IF NOT EXISTS idx_access_audits_created ON accessibility_audits(created_at);
 `)
 
 // Safe additive migration for existing SQLite databases created before prompt 7

@@ -29,6 +29,11 @@ import type {
 } from './types'
 import { fetchCurrentSession, logoutFromBackend } from './utils/auth'
 import { clearState, loadState, saveState } from './utils/storage'
+import {
+  deleteAuditFromDb,
+  fetchAuditsFromDb,
+  saveAuditToDb,
+} from './utils/submissions'
 
 export function App() {
   const [state, setState] = useState<AppState>(() => loadState())
@@ -50,18 +55,27 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
 
-  // Restore HttpOnly SQLite session from backend API on startup
+  // Restore HttpOnly SQLite session & persisted check-in audits on startup
   useEffect(() => {
     let active = true
-    void fetchCurrentSession().then((existing) => {
-      if (!active) return
-      if (existing) {
-        setSession(existing)
-        setAuthScreenOpen(false)
-        setActiveTab(existing.role === 'Administrator' ? 'admin' : 'home')
-      }
-      setAuthChecking(false)
-    })
+    void Promise.all([fetchCurrentSession(), fetchAuditsFromDb()]).then(
+      ([existing, dbAudits]) => {
+        if (!active) return
+        if (existing) {
+          setSession(existing)
+          setAuthScreenOpen(false)
+          setActiveTab(existing.role === 'Administrator' ? 'admin' : 'home')
+        }
+        if (dbAudits && dbAudits.length > 0) {
+          setState((prev) => {
+            const seen = new Set(dbAudits.map((a) => a.id))
+            const merged = [...dbAudits, ...prev.audits.filter((a) => !seen.has(a.id))]
+            return { ...prev, audits: merged }
+          })
+        }
+        setAuthChecking(false)
+      },
+    )
     return () => {
       active = false
     }
@@ -273,7 +287,8 @@ export function App() {
       }
     })
 
-    showToast(`Check-in saved! +${pointsEarned} pts`)
+    void saveAuditToDb(newRecord)
+    showToast(`Check-in saved to database! +${pointsEarned} pts`)
     return newRecord
   }
 
@@ -350,11 +365,12 @@ export function App() {
   }
 
   const handleDeleteAudit = (auditId: string) => {
+    void deleteAuditFromDb(auditId)
     setState((prev) => ({
       ...prev,
       audits: prev.audits.filter((a) => a.id !== auditId),
     }))
-    showToast('Check-in removed from history')
+    showToast('Check-in removed from database')
   }
 
   const handleUpdateSettings = (patch: Partial<AccessibilitySettings>) => {

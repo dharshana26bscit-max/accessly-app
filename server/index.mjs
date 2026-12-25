@@ -657,6 +657,11 @@ const server = createServer(async (req, res) => {
           'SELECT neighbourhood, COUNT(*) AS count FROM users GROUP BY neighbourhood ORDER BY count DESC',
         )
         .all()
+      const submissionsCount = db.prepare('SELECT COUNT(*) AS count FROM submissions').get().count
+      const photosCount = db.prepare('SELECT COUNT(*) AS count FROM submission_photos').get().count
+      const checkInAuditsCount = db
+        .prepare('SELECT COUNT(*) AS count FROM accessibility_audits')
+        .get().count
 
       sendJson(res, 200, {
         ok: true,
@@ -667,6 +672,9 @@ const server = createServer(async (req, res) => {
           activeSessions,
           auditEventsCount,
           pendingCodes,
+          submissionsCount,
+          photosCount,
+          checkInAuditsCount,
           dbFile: 'server/data/accessly.db',
           byRole,
           byNeighbourhood,
@@ -1190,6 +1198,132 @@ const server = createServer(async (req, res) => {
         event: 'ADMIN_SUBMISSION_DELETED',
         origin,
       })
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // =====================================================
+    // CHECK-IN ACCESSIBILITY AUDITS (SQLite Persistence)
+    // =====================================================
+
+    // 22. List saved accessibility check-in audits from SQLite
+    if (req.method === 'GET' && pathname === '/api/audits') {
+      const rows = db
+        .prepare('SELECT * FROM accessibility_audits ORDER BY created_at DESC LIMIT 100')
+        .all()
+      sendJson(res, 200, {
+        ok: true,
+        audits: rows.map((r) => {
+          let ratings = {}
+          let barrierTags = []
+          try {
+            ratings = JSON.parse(r.ratings_json || '{}')
+          } catch {
+            ratings = {}
+          }
+          try {
+            barrierTags = JSON.parse(r.barrier_tags_json || '[]')
+          } catch {
+            barrierTags = []
+          }
+          return {
+            id: r.id,
+            placeId: r.place_id,
+            placeName: r.place_name,
+            neighbourhood: r.neighbourhood,
+            category: r.category,
+            completedAt: new Date(r.created_at).toLocaleString(),
+            score: r.score,
+            ratings,
+            note: r.note || '',
+            barrierTags,
+            pointsEarned: r.points_earned,
+            authorName: r.author_name,
+            createdAt: r.created_at,
+          }
+        }),
+      })
+      return
+    }
+
+    // 23. Save a completed check-in audit to SQLite
+    if (req.method === 'POST' && pathname === '/api/audits') {
+      const body = await readJsonBody(req)
+      const activeUser = lookupActiveSession(req)
+
+      const placeId = String(body.placeId || '').trim() || `pl-${generateHex(6)}`
+      const placeName = String(body.placeName || '').trim()
+      const neighbourhood = String(body.neighbourhood || 'Maplewood')
+      const category = String(body.category || 'Community')
+      const score = Math.max(0, Math.min(100, Math.round(Number(body.score || 0))))
+      const ratings = body.ratings && typeof body.ratings === 'object' ? body.ratings : {}
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : ''
+      const barrierTags = Array.isArray(body.barrierTags)
+        ? body.barrierTags.filter((t) => typeof t === 'string').slice(0, 10)
+        : []
+      const pointsEarned = Math.max(0, Math.min(200, Math.round(Number(body.pointsEarned || 40))))
+
+      if (!placeName) {
+        sendJson(res, 400, { ok: false, error: 'Place name is required' })
+        return
+      }
+
+      const id = String(body.id || `aud-${generateHex(8)}`)
+      const nowIso = new Date().toISOString()
+      const authorName = activeUser ? activeUser.name : 'Community Guest'
+
+      db.prepare(
+        `INSERT OR REPLACE INTO accessibility_audits
+          (id, user_id, author_name, place_id, place_name, neighbourhood, category, score, ratings_json, note, barrier_tags_json, points_earned, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        activeUser ? activeUser.user_id : null,
+        authorName,
+        placeId,
+        placeName,
+        neighbourhood,
+        category,
+        score,
+        JSON.stringify(ratings),
+        note || null,
+        JSON.stringify(barrierTags),
+        pointsEarned,
+        nowIso,
+      )
+
+      logAuthEvent({
+        userId: activeUser ? activeUser.user_id : null,
+        email: activeUser ? activeUser.email : 'guest@accessly.local',
+        event: 'AUDIT_REPORT_SAVED',
+        origin,
+      })
+
+      sendJson(res, 201, {
+        ok: true,
+        audit: {
+          id,
+          placeId,
+          placeName,
+          neighbourhood,
+          category,
+          completedAt: 'Just now',
+          score,
+          ratings,
+          note,
+          barrierTags,
+          pointsEarned,
+          createdAt: nowIso,
+        },
+      })
+      return
+    }
+
+    // 24. Delete a check-in audit from SQLite
+    const auditDelMatch = pathname.match(/^\/api\/audits\/([^/]+)$/)
+    if (req.method === 'DELETE' && auditDelMatch) {
+      const targetId = decodeURIComponent(auditDelMatch[1])
+      db.prepare('DELETE FROM accessibility_audits WHERE id = ?').run(targetId)
       sendJson(res, 200, { ok: true })
       return
     }
