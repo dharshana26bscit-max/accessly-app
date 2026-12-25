@@ -89,14 +89,21 @@ export const SUBMISSION_CATEGORIES = [
   'Other',
 ] as const
 
+export const SUBMISSION_STATUS_OPTIONS: SubmissionStatus[] = [
+  'pending',
+  'in_progress',
+  'resolved',
+  'rejected',
+]
+
 export const STATUS_META: Record<
   SubmissionStatus,
   { label: string; color: string; bg: string }
 > = {
-  open: { label: 'Open', color: 'var(--warn)', bg: 'var(--warn-soft)' },
-  in_review: { label: 'In Review', color: 'var(--info)', bg: 'var(--info-soft)' },
+  pending: { label: 'Pending', color: 'var(--warn)', bg: 'var(--warn-soft)' },
+  in_progress: { label: 'In Progress', color: 'var(--info)', bg: 'var(--info-soft)' },
   resolved: { label: 'Resolved', color: 'var(--good)', bg: 'var(--good-soft)' },
-  dismissed: { label: 'Closed', color: 'var(--text-subtle)', bg: 'var(--surface-muted)' },
+  rejected: { label: 'Rejected', color: 'var(--bad)', bg: 'var(--bad-soft)' },
 }
 
 export const SEVERITY_META: Record<

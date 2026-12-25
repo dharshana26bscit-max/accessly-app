@@ -205,7 +205,7 @@ export function FeedbackView({
   }, [items, boardTab, session, statusFilter, areaFilter, query])
 
   const openComplaintsCount = items.filter(
-    (i) => i.type === 'complaint' && (i.status === 'open' || i.status === 'in_review'),
+    (i) => i.type === 'complaint' && (i.status === 'pending' || i.status === 'in_progress'),
   ).length
   const feedbackCount = items.filter((i) => i.type === 'feedback').length
   const resolvedCount = items.filter((i) => i.status === 'resolved').length
@@ -587,10 +587,10 @@ export function FeedbackView({
               className="sm:col-span-3 px-3 py-2.5 rounded-2xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold focus:border-[var(--accent)] focus:outline-none"
             >
               <option value="all">All Statuses</option>
-              <option value="open">Open</option>
-              <option value="in_review">In Review</option>
+              <option value="pending">Pending</option>
+              <option value="in_progress">In Progress</option>
               <option value="resolved">Resolved</option>
-              <option value="dismissed">Closed</option>
+              <option value="rejected">Rejected</option>
             </select>
             <select
               value={areaFilter}

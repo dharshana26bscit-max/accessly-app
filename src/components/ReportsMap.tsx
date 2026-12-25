@@ -67,10 +67,10 @@ const SEVERITY_PIN_COLOR: Record<SubmissionSeverity, string> = {
 }
 
 const STATUS_PIN_COLOR: Record<SubmissionStatus, string> = {
-  open: '#d97706',
-  in_review: '#1d4ed8',
+  pending: '#d97706',
+  in_progress: '#1d4ed8',
   resolved: '#15803d',
-  dismissed: '#64748b',
+  rejected: '#dc2626',
 }
 
 const AREA_BOUNDS: Record<
@@ -234,10 +234,10 @@ export function ReportsMap({
             </>
           ) : (
             <>
-              <LegendDot color="#d97706" label="Open" />
-              <LegendDot color="#1d4ed8" label="In Review" />
+              <LegendDot color="#d97706" label="Pending" />
+              <LegendDot color="#1d4ed8" label="In Progress" />
               <LegendDot color="#15803d" label="Resolved" />
-              <LegendDot color="#64748b" label="Closed" />
+              <LegendDot color="#dc2626" label="Rejected" />
             </>
           )}
         </div>
@@ -339,7 +339,7 @@ export function ReportsMap({
                   ? SEVERITY_PIN_COLOR[item.severity]
                   : STATUS_PIN_COLOR[item.status]
               const urgentPulse =
-                item.status === 'open' &&
+                item.status === 'pending' &&
                 (item.severity === 'critical' || item.severity === 'high')
 
               return (

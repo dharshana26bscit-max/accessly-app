@@ -94,10 +94,10 @@ const SEVERITY_RANK: Record<SubmissionSeverity, number> = {
 }
 
 const STATUS_RANK: Record<SubmissionStatus, number> = {
-  open: 0,
-  in_review: 1,
+  pending: 0,
+  in_progress: 1,
   resolved: 2,
-  dismissed: 3,
+  rejected: 3,
 }
 
 export function CommunityView({
@@ -221,7 +221,7 @@ export function CommunityView({
           neighbourhood: u.neighbourhood,
           categoryLabel:
             u.type === 'barrier' ? 'Barrier Alert' : u.type === 'audit' ? 'Check-In' : 'Verified Win',
-          status: u.resolved ? 'resolved' : u.type === 'barrier' ? 'open' : 'resolved',
+          status: u.resolved ? 'resolved' : u.type === 'barrier' ? 'pending' : 'resolved',
           severity: u.severity ?? 'low',
           description: u.description,
           author: u.author,
@@ -390,14 +390,14 @@ export function CommunityView({
   const applyPreset = (preset: 'critical_open' | 'with_photos' | 'needs_review') => {
     resetAllFilters()
     if (preset === 'critical_open') {
-      setStatusFilter('open')
+      setStatusFilter('pending')
       setSeverities(['critical', 'high'])
       setShowAdvanced(true)
     } else if (preset === 'with_photos') {
       setOnlyWithPhotos(true)
       setShowAdvanced(true)
     } else {
-      setStatusFilter('in_review')
+      setStatusFilter('in_progress')
     }
   }
 
@@ -437,9 +437,10 @@ export function CommunityView({
   }, [filtered, groupBy])
 
   // Summary metrics
-  const openCount = unifiedItems.filter((i) => i.status === 'open').length
-  const inReviewCount = unifiedItems.filter((i) => i.status === 'in_review').length
+  const pendingCount = unifiedItems.filter((i) => i.status === 'pending').length
+  const inProgressCount = unifiedItems.filter((i) => i.status === 'in_progress').length
   const resolvedCount = unifiedItems.filter((i) => i.status === 'resolved').length
+  const rejectedCount = unifiedItems.filter((i) => i.status === 'rejected').length
   const auditCount = unifiedItems.filter((i) => i.kind === 'audit').length
 
   const hasActiveFilters =
@@ -616,10 +617,10 @@ export function CommunityView({
       {/* Summary Metrics Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         <MetricPill label="Total" value={unifiedItems.length} color="var(--text)" />
-        <MetricPill label="Open" value={openCount} color="var(--warn)" />
-        <MetricPill label="In Review" value={inReviewCount} color="var(--info)" />
+        <MetricPill label="Pending" value={pendingCount} color="var(--warn)" />
+        <MetricPill label="In Progress" value={inProgressCount} color="var(--info)" />
         <MetricPill label="Resolved" value={resolvedCount} color="var(--good)" />
-        <MetricPill label="Check-Ins" value={auditCount} color="var(--accent)" />
+        <MetricPill label="Rejected" value={rejectedCount} color="var(--bad)" />
       </div>
 
       {/* Organization Controls Toolbar */}
@@ -755,7 +756,7 @@ export function CommunityView({
               onClick={() => applyPreset('critical_open')}
               className="px-2.5 py-1 rounded-full bg-[var(--bad-soft)] text-[var(--bad)] font-bold hover:opacity-85 cursor-pointer"
             >
-              Urgent Open
+              Urgent Pending
             </button>
             <button
               type="button"
@@ -768,9 +769,9 @@ export function CommunityView({
             <button
               type="button"
               onClick={() => applyPreset('needs_review')}
-              className="px-2.5 py-1 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] font-bold hover:opacity-85 cursor-pointer"
+              className="px-2.5 py-1 rounded-full bg-[var(--info-soft)] text-[var(--info)] font-bold hover:opacity-85 cursor-pointer"
             >
-              In Review
+              In Progress
             </button>
           </div>
         </div>
@@ -805,10 +806,10 @@ export function CommunityView({
             onChange={(v) => setStatusFilter(v as SubmissionStatus | 'all')}
             options={[
               { value: 'all', label: 'All Statuses' },
-              { value: 'open', label: 'Open' },
-              { value: 'in_review', label: 'In Review' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'in_progress', label: 'In Progress' },
               { value: 'resolved', label: 'Resolved' },
-              { value: 'dismissed', label: 'Closed' },
+              { value: 'rejected', label: 'Rejected' },
             ]}
           />
           <FilterSelect

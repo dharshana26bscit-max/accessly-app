@@ -247,7 +247,7 @@ export function ReportTrackerPanel({
                 : [
                     {
                       id: 0,
-                      status: 'open' as SubmissionStatus,
+                      status: 'pending' as SubmissionStatus,
                       note: 'Report received and saved to Accessly database.',
                       actorName: submission.authorName,
                       createdAt: submission.createdAt,
@@ -255,7 +255,7 @@ export function ReportTrackerPanel({
                   ]
               ).map((ev, idx, arr) => {
                 const isLatest = idx === arr.length - 1
-                const stMeta = STATUS_META[ev.status] ?? STATUS_META.open
+                const stMeta = STATUS_META[ev.status] ?? STATUS_META.pending
                 return (
                   <li key={`${ev.id}-${idx}`} className="relative">
                     <span
@@ -291,15 +291,15 @@ export function ReportTrackerPanel({
 }
 
 function StatusStepper({ status }: { status: SubmissionStatus }) {
-  const isDismissed = status === 'dismissed'
+  const isRejected = status === 'rejected'
   const stepIndex =
-    status === 'open' ? 0 : status === 'in_review' ? 1 : status === 'resolved' || isDismissed ? 2 : 0
+    status === 'pending' ? 0 : status === 'in_progress' ? 1 : status === 'resolved' || isRejected ? 2 : 0
 
   const steps = [
-    { label: 'Submitted', sub: 'Logged in DB', icon: Clock },
-    { label: 'In Review', sub: 'Team checking', icon: Search },
-    isDismissed
-      ? { label: 'Closed', sub: 'Action ended', icon: XCircle }
+    { label: 'Pending', sub: 'Logged in DB', icon: Clock },
+    { label: 'In Progress', sub: 'Team working', icon: Search },
+    isRejected
+      ? { label: 'Rejected', sub: 'Not actioned', icon: XCircle }
       : { label: 'Resolved', sub: 'Completed', icon: CheckCircle2 },
   ]
 
@@ -310,7 +310,7 @@ function StatusStepper({ status }: { status: SubmissionStatus }) {
           const done = idx < stepIndex
           const current = idx === stepIndex
           const Icon = step.icon
-          const activeColor = isDismissed && current ? 'var(--text-subtle)' : 'var(--accent)'
+          const activeColor = isRejected && current ? 'var(--bad)' : 'var(--accent)'
           return (
             <div key={step.label} className="flex flex-col items-center text-center gap-1.5">
               <div

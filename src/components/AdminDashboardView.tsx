@@ -45,6 +45,7 @@ import {
   ISSUE_SUBTYPE_META,
   SEVERITY_META,
   STATUS_META,
+  SUBMISSION_STATUS_OPTIONS,
   adminDeleteSubmission,
   adminUpdateSubmissionStatus,
   fetchAdminSubmissions,
@@ -162,7 +163,7 @@ export function AdminDashboardView({
   )
 
   const openSubmissionsCount = useMemo(
-    () => submissions.filter((s) => s.status === 'open' || s.status === 'in_review').length,
+    () => submissions.filter((s) => s.status === 'pending' || s.status === 'in_progress').length,
     [submissions],
   )
   const filteredSubmissions = useMemo(
@@ -598,46 +599,62 @@ export function AdminDashboardView({
                     />
 
                     {/* Admin Response & Status Controls */}
-                    <div className="p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                        <div className="sm:col-span-4">
-                          <label className="block text-[11px] font-bold mb-1 text-[var(--text-muted)]">
-                            Status
-                          </label>
-                          <select
-                            aria-label={`Status for ${item.referenceCode}`}
-                            value={statusVal}
-                            onChange={(e) =>
-                              setDraftStatuses((prev) => ({
-                                ...prev,
-                                [item.id]: e.target.value as SubmissionStatus,
-                              }))
-                            }
-                            className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold"
-                          >
-                            <option value="open">Open</option>
-                            <option value="in_review">In Review</option>
-                            <option value="resolved">Resolved</option>
-                            <option value="dismissed">Closed</option>
-                          </select>
+                    <div className="p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] space-y-3">
+                      <div className="space-y-1.5">
+                        <span className="block text-[11px] font-bold text-[var(--text-muted)]">
+                          Update status
+                        </span>
+                        <div
+                          role="group"
+                          aria-label={`Status options for ${item.referenceCode}`}
+                          className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                        >
+                          {SUBMISSION_STATUS_OPTIONS.map((opt) => {
+                            const meta = STATUS_META[opt]
+                            const active = statusVal === opt
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() =>
+                                  setDraftStatuses((prev) => ({
+                                    ...prev,
+                                    [item.id]: opt,
+                                  }))
+                                }
+                                className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                                  active
+                                    ? 'border-transparent shadow-xs ring-2 ring-current/30'
+                                    : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--border-strong)]'
+                                }`}
+                                style={
+                                  active ? { backgroundColor: meta.bg, color: meta.color } : undefined
+                                }
+                              >
+                                {meta.label}
+                              </button>
+                            )
+                          })}
                         </div>
-                        <div className="sm:col-span-8">
-                          <label className="block text-[11px] font-bold mb-1 text-[var(--text-muted)]">
-                            Official admin response (visible to community)
-                          </label>
-                          <input
-                            type="text"
-                            value={noteVal}
-                            onChange={(e) =>
-                              setDraftNotes((prev) => ({
-                                ...prev,
-                                [item.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Share action taken, work order ID, or thank-you note..."
-                            className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-medium"
-                          />
-                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold mb-1 text-[var(--text-muted)]">
+                          Official admin response (visible to community)
+                        </label>
+                        <input
+                          type="text"
+                          value={noteVal}
+                          onChange={(e) =>
+                            setDraftNotes((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Share action taken, reason for rejection, work order ID, or thank-you note..."
+                          className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-medium"
+                        />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                         <button
@@ -664,8 +681,11 @@ export function AdminDashboardView({
                                 status: statusVal,
                                 adminNote: noteVal,
                               })
-                              if (res.ok) onNotify(`Updated ${item.referenceCode} to ${statusVal}`)
-                              else onNotify(res.error)
+                              if (res.ok) {
+                                onNotify(
+                                  `Updated ${item.referenceCode} to ${STATUS_META[statusVal].label}`,
+                                )
+                              } else onNotify(res.error)
                             })
                           }
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer disabled:opacity-60"

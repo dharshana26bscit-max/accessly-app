@@ -101,7 +101,7 @@ db.exec(`
     latitude REAL,
     longitude REAL,
     photo_data TEXT,
-    status TEXT NOT NULL DEFAULT 'open',
+    status TEXT NOT NULL DEFAULT 'pending',
     admin_note TEXT,
     upvotes INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
@@ -262,7 +262,7 @@ export function seedSubmissions() {
       severity: 'high',
       description:
         'After dusk the side ramp entrance is very dark because two bollard lamps are out. High-contrast strip tape or temporary lights would make evenings much safer.',
-      status: 'in_review',
+      status: 'in_progress',
       admin_note: 'Facilities team logged work order #4821; bulb replacement scheduled for Friday morning.',
       upvotes: 14,
       created_at: new Date(now - 1000 * 60 * 60 * 18).toISOString(),
@@ -282,7 +282,7 @@ export function seedSubmissions() {
       severity: 'low',
       description:
         'The Tuesday morning quiet shopping hour has been hugely helpful for neurodivergent neighbours. Offering one evening slot would help commuters too.',
-      status: 'open',
+      status: 'pending',
       admin_note: null,
       upvotes: 22,
       created_at: new Date(now - 1000 * 60 * 60 * 28).toISOString(),
@@ -302,7 +302,7 @@ export function seedSubmissions() {
       severity: 'critical',
       description:
         'Morning deliveries between 8–10 AM park across the tactile curb ramp, forcing wheelchair and stroller users onto the street.',
-      status: 'open',
+      status: 'pending',
       admin_note: null,
       upvotes: 19,
       created_at: new Date(now - 1000 * 60 * 60 * 8).toISOString(),
@@ -370,6 +370,20 @@ db.prepare(
    WHERE id = 'sub-seed-3' AND issue_subtype IS NULL`,
 ).run(JSON.stringify(['Parked vehicle', 'Wheelchair impassable']))
 
+// Migrate any legacy status codes in existing SQLite rows to canonical values
+const legacyStatusMap = [
+  ['open', 'pending'],
+  ['in_review', 'in_progress'],
+  ['dismissed', 'rejected'],
+]
+for (const [oldStatus, newStatus] of legacyStatusMap) {
+  db.prepare('UPDATE submissions SET status = ? WHERE status = ?').run(newStatus, oldStatus)
+  db.prepare('UPDATE submission_status_history SET status = ? WHERE status = ?').run(
+    newStatus,
+    oldStatus,
+  )
+}
+
 // Seed initial status timeline history for any submission missing entries
 const allSubs = db
   .prepare('SELECT id, author_name, status, admin_note, created_at, updated_at FROM submissions')
@@ -381,15 +395,17 @@ const insertHist = db.prepare(
 )
 for (const sub of allSubs) {
   if (countHist.get(sub.id).c > 0) continue
-  insertHist.run(sub.id, 'open', 'Report received and saved to Accessly database.', sub.author_name, sub.created_at)
-  if (sub.status === 'in_review') {
-    insertHist.run(sub.id, 'in_review', sub.admin_note || 'Assigned for administrator review.', 'Jordan Hayes (Admin)', sub.updated_at)
+  insertHist.run(sub.id, 'pending', 'Report received and saved to Accessly database.', sub.author_name, sub.created_at)
+  if (sub.status === 'in_progress') {
+    insertHist.run(sub.id, 'in_progress', sub.admin_note || 'Assigned and currently in progress.', 'Jordan Hayes (Admin)', sub.updated_at)
   } else if (sub.status === 'resolved') {
     const midTime = new Date(
       Math.round((new Date(sub.created_at).getTime() + new Date(sub.updated_at).getTime()) / 2),
     ).toISOString()
-    insertHist.run(sub.id, 'in_review', 'Reviewed and verified by community team.', 'Jordan Hayes (Admin)', midTime)
+    insertHist.run(sub.id, 'in_progress', 'Reviewed and actively worked on by community team.', 'Jordan Hayes (Admin)', midTime)
     insertHist.run(sub.id, 'resolved', sub.admin_note || 'Marked as resolved.', 'Jordan Hayes (Admin)', sub.updated_at)
+  } else if (sub.status === 'rejected') {
+    insertHist.run(sub.id, 'rejected', sub.admin_note || 'Report reviewed and rejected.', 'Jordan Hayes (Admin)', sub.updated_at)
   }
 }
 

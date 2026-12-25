@@ -40,7 +40,7 @@ const ALLOWED_ISSUE_SUBTYPES = new Set([
   'accessibility_problem',
 ])
 const ALLOWED_SEVERITIES = new Set(['low', 'medium', 'high', 'critical'])
-const ALLOWED_SUB_STATUSES = new Set(['open', 'in_review', 'resolved', 'dismissed'])
+const ALLOWED_SUB_STATUSES = new Set(['pending', 'in_progress', 'resolved', 'rejected'])
 const ALLOWED_SUB_CATEGORIES = new Set([
   'Damaged Footpath',
   'Blocked Pathway',
@@ -1071,7 +1071,7 @@ const server = createServer(async (req, res) => {
       db.prepare(
         `INSERT INTO submissions
           (id, reference_code, user_id, author_name, author_email, type, issue_subtype, category, title, location, landmark_note, neighbourhood, severity, description, obstruction_tags, latitude, longitude, photo_data, status, admin_note, upvotes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, 1, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, 1, ?, ?)`,
       ).run(
         id,
         referenceCode,
@@ -1114,7 +1114,7 @@ const server = createServer(async (req, res) => {
 
       db.prepare(
         `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
-         VALUES (?, 'open', ?, ?, ?)`,
+         VALUES (?, 'pending', ?, ?, ?)`,
       ).run(
         id,
         'Report received and saved to the Accessly database.',
