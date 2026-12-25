@@ -37,7 +37,7 @@ const BASE_NAV_ITEMS: { id: TabId; label: string; shortLabel: string; icon: type
   { id: 'explore', label: 'Explore', shortLabel: 'Explore', icon: Compass },
   { id: 'audit', label: 'Check-In', shortLabel: 'Check-In', icon: ClipboardCheck },
   { id: 'feedback', label: 'Feedback', shortLabel: 'Feedback', icon: MessageSquarePlus },
-  { id: 'community', label: 'Community', shortLabel: 'Feed', icon: Users },
+  { id: 'community', label: 'Reports', shortLabel: 'Reports', icon: Users },
   { id: 'progress', label: 'Progress', shortLabel: 'Saved', icon: Award },
 ]
 

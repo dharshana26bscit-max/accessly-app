@@ -325,21 +325,6 @@ export function App() {
     showToast(`Report saved (${sub.referenceCode})! +25 pts`)
   }
 
-  const handleConfirmUpdate = (updateId: string) => {
-    setState((prev) => ({
-      ...prev,
-      updates: prev.updates.map((u) => {
-        if (u.id !== updateId) return u
-        const nextConfirmed = !u.confirmedByMe
-        return {
-          ...u,
-          confirmedByMe: nextConfirmed,
-          confirmations: Math.max(0, u.confirmations + (nextConfirmed ? 1 : -1)),
-        }
-      }),
-    }))
-  }
-
   const handleResolveBarrier = (updateId: string) => {
     setState((prev) => ({
       ...prev,
@@ -515,7 +500,7 @@ export function App() {
             setAuditInitialPlaceId(null)
             setActiveTab('audit')
           }}
-          onOpenReport={() => setReportOpen(true)}
+          onOpenReport={() => openHazardReport('damaged_footpath')}
         />
       )}
 
@@ -544,13 +529,19 @@ export function App() {
       {activeTab === 'community' && (
         <CommunityView
           updates={state.updates}
+          localAudits={state.audits}
           neighbourhood={state.neighbourhood}
-          onConfirmUpdate={handleConfirmUpdate}
-          onResolveBarrier={handleResolveBarrier}
-          onOpenReport={() => setReportOpen(true)}
+          onOpenReport={() => openHazardReport('damaged_footpath')}
+          onOpenFeedback={() => {
+            setFeedbackType('feedback')
+            setFeedbackKey((k) => k + 1)
+            setActiveTab('feedback')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
           onOpenPlaceById={(id) => {
             if (state.places.some((p) => p.id === id)) setOpenPlaceId(id)
           }}
+          onNotify={showToast}
         />
       )}
 
