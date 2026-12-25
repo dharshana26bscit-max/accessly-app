@@ -42,6 +42,7 @@ import {
 } from '../utils/auth'
 import { scoreTone } from '../utils/scoring'
 import {
+  ISSUE_SUBTYPE_META,
   SEVERITY_META,
   STATUS_META,
   adminDeleteSubmission,
@@ -520,6 +521,17 @@ export function AdminDashboardView({
                         >
                           {item.type}
                         </span>
+                        {item.issueSubtype && ISSUE_SUBTYPE_META[item.issueSubtype] && (
+                          <span
+                            className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full"
+                            style={{
+                              backgroundColor: ISSUE_SUBTYPE_META[item.issueSubtype].bg,
+                              color: ISSUE_SUBTYPE_META[item.issueSubtype].color,
+                            }}
+                          >
+                            {ISSUE_SUBTYPE_META[item.issueSubtype].shortLabel}
+                          </span>
+                        )}
                         <span
                           className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full"
                           style={{ backgroundColor: sevMeta.bg, color: sevMeta.color }}
@@ -547,6 +559,27 @@ export function AdminDashboardView({
                     </div>
 
                     <p className="text-sm text-[var(--text)] leading-relaxed">{item.description}</p>
+
+                    {item.obstructionTags && item.obstructionTags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.obstructionTags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--text-muted)]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {item.photoData && (
+                      <img
+                        src={item.photoData}
+                        alt={`Evidence photo for ${item.title}`}
+                        className="w-full max-w-sm max-h-48 object-cover rounded-2xl border border-[var(--border)]"
+                      />
+                    )}
 
                     {/* Admin Response & Status Controls */}
                     <div className="p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] space-y-2.5">

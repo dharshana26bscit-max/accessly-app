@@ -1,5 +1,6 @@
 import type {
   AccessibilitySubmission,
+  IssueSubtype,
   SubmissionSeverity,
   SubmissionStatus,
   SubmissionType,
@@ -8,7 +9,74 @@ import type {
 const OFFLINE_ERROR =
   'Cannot reach the Accessly backend server. Run "npm run dev:full" (or "npm run server") to connect to SQLite.'
 
+export const ISSUE_SUBTYPE_META: Record<
+  IssueSubtype,
+  {
+    label: string
+    shortLabel: string
+    category: string
+    summary: string
+    tags: string[]
+    color: string
+    bg: string
+  }
+> = {
+  damaged_footpath: {
+    label: 'Damaged Footpath',
+    shortLabel: 'Damaged Footpath',
+    category: 'Damaged Footpath',
+    summary: 'Cracks, uneven slabs, potholes, or loose tactile tiles',
+    tags: [
+      'Cracked concrete',
+      'Uneven slab',
+      'Tree root lift',
+      'Deep pothole',
+      'Missing tactile tiles',
+      'Standing water',
+      'Trip hazard',
+    ],
+    color: 'var(--warn)',
+    bg: 'var(--warn-soft)',
+  },
+  blocked_pathway: {
+    label: 'Blocked Pathway',
+    shortLabel: 'Blocked Pathway',
+    category: 'Blocked Pathway',
+    summary: 'Parked vehicles, construction cones, bins, or overgrowth',
+    tags: [
+      'Parked vehicle',
+      'Blocked curb cut',
+      'Construction barrier',
+      'Bins / debris',
+      'Overgrown hedge',
+      'Cafe signage',
+      'Wheelchair impassable',
+    ],
+    color: 'var(--bad)',
+    bg: 'var(--bad-soft)',
+  },
+  accessibility_problem: {
+    label: 'Accessibility Problem',
+    shortLabel: 'Access Problem',
+    category: 'Entrance & Ramps',
+    summary: 'Broken ramp, lift outage, heavy door, dim lighting, or restroom issue',
+    tags: [
+      'Steep / broken ramp',
+      'Out-of-order lift',
+      'Heavy manual door',
+      'Dim lighting',
+      'Missing handrail',
+      'Blocked restroom',
+      'No Braille / signage',
+    ],
+    color: 'var(--info)',
+    bg: 'var(--info-soft)',
+  },
+}
+
 export const SUBMISSION_CATEGORIES = [
+  'Damaged Footpath',
+  'Blocked Pathway',
   'Entrance & Ramps',
   'Sidewalks & Curb Cuts',
   'Public Transit',
@@ -97,12 +165,18 @@ export async function fetchSubmissions(params: {
 
 export async function createSubmission(payload: {
   type: SubmissionType
+  issueSubtype?: IssueSubtype | null
   category: string
   title: string
   location: string
+  landmarkNote?: string
   neighbourhood: string
   severity: SubmissionSeverity
   description: string
+  obstructionTags?: string[]
+  latitude?: number | null
+  longitude?: number | null
+  photoData?: string | null
   anonymous?: boolean
   authorName?: string
   authorEmail?: string

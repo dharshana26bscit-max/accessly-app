@@ -1,6 +1,10 @@
 export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'feedback' | 'community' | 'progress'
 
 export type SubmissionType = 'feedback' | 'complaint'
+export type IssueSubtype =
+  | 'damaged_footpath'
+  | 'blocked_pathway'
+  | 'accessibility_problem'
 export type SubmissionStatus = 'open' | 'in_review' | 'resolved' | 'dismissed'
 export type SubmissionSeverity = 'low' | 'medium' | 'high' | 'critical'
 
@@ -11,12 +15,18 @@ export interface AccessibilitySubmission {
   authorName: string
   authorEmail?: string | null
   type: SubmissionType
+  issueSubtype?: IssueSubtype | null
   category: string
   title: string
   location: string
+  landmarkNote?: string | null
   neighbourhood: string
   severity: SubmissionSeverity
   description: string
+  obstructionTags?: string[]
+  latitude?: number | null
+  longitude?: number | null
+  photoData?: string | null
   status: SubmissionStatus
   adminNote: string | null
   upvotes: number

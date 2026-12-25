@@ -19,7 +19,7 @@ const COOKIE_NAME = 'accessly_session'
 const SESSION_SHORT_MS = 2 * 60 * 60 * 1000 // 2 hours
 const SESSION_REMEMBER_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 const OTP_EXPIRY_MS = 3 * 60 * 1000 // 3 minutes
-const MAX_BODY_BYTES = 16 * 1024
+const MAX_BODY_BYTES = 512 * 1024 // Allows optional compressed JPEG/WebP photo evidence
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const ALLOWED_ROLES = new Set([
@@ -31,9 +31,16 @@ const ALLOWED_ROLES = new Set([
 const ALL_ADMIN_ASSIGNABLE_ROLES = new Set([...ALLOWED_ROLES, 'Administrator'])
 const ALLOWED_AREAS = new Set(['Maplewood', 'Riverside', 'Oakridge'])
 const ALLOWED_SUB_TYPES = new Set(['feedback', 'complaint'])
+const ALLOWED_ISSUE_SUBTYPES = new Set([
+  'damaged_footpath',
+  'blocked_pathway',
+  'accessibility_problem',
+])
 const ALLOWED_SEVERITIES = new Set(['low', 'medium', 'high', 'critical'])
 const ALLOWED_SUB_STATUSES = new Set(['open', 'in_review', 'resolved', 'dismissed'])
 const ALLOWED_SUB_CATEGORIES = new Set([
+  'Damaged Footpath',
+  'Blocked Pathway',
   'Entrance & Ramps',
   'Sidewalks & Curb Cuts',
   'Public Transit',
@@ -45,6 +52,16 @@ const ALLOWED_SUB_CATEGORIES = new Set([
   'Other',
 ])
 
+function safeParseTags(raw) {
+  if (!raw || typeof raw !== 'string') return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((t) => typeof t === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 function toSubmissionDto(row, includeEmail = false) {
   return {
     id: row.id,
@@ -53,12 +70,18 @@ function toSubmissionDto(row, includeEmail = false) {
     authorName: row.author_name,
     ...(includeEmail ? { authorEmail: row.author_email } : {}),
     type: row.type,
+    issueSubtype: row.issue_subtype ?? null,
     category: row.category,
     title: row.title,
     location: row.location,
+    landmarkNote: row.landmark_note ?? null,
     neighbourhood: row.neighbourhood,
     severity: row.severity,
     description: row.description,
+    obstructionTags: safeParseTags(row.obstruction_tags),
+    latitude: typeof row.latitude === 'number' ? row.latitude : null,
+    longitude: typeof row.longitude === 'number' ? row.longitude : null,
+    photoData: row.photo_data ?? null,
     status: row.status,
     adminNote: row.admin_note,
     upvotes: row.upvotes,
@@ -868,13 +891,50 @@ const server = createServer(async (req, res) => {
       const activeUser = lookupActiveSession(req)
 
       const type = String(body.type || 'feedback')
+      const rawSubtype = body.issueSubtype ? String(body.issueSubtype) : null
+      const issueSubtype = rawSubtype && ALLOWED_ISSUE_SUBTYPES.has(rawSubtype) ? rawSubtype : null
       const category = String(body.category || 'Other')
       const title = String(body.title || '').trim()
       const location = String(body.location || '').trim()
+      const landmarkNote =
+        typeof body.landmarkNote === 'string' && body.landmarkNote.trim()
+          ? body.landmarkNote.trim().slice(0, 140)
+          : null
       const neighbourhood = String(body.neighbourhood || 'Maplewood')
       const severity = String(body.severity || (type === 'complaint' ? 'medium' : 'low'))
       const description = String(body.description || '').trim()
       const isAnonymous = Boolean(body.anonymous)
+
+      const obstructionTags = Array.isArray(body.obstructionTags)
+        ? body.obstructionTags
+            .filter((t) => typeof t === 'string' && t.trim().length > 0)
+            .map((t) => t.trim().slice(0, 48))
+            .slice(0, 8)
+        : []
+
+      const lat =
+        typeof body.latitude === 'number' && Number.isFinite(body.latitude) && Math.abs(body.latitude) <= 90
+          ? body.latitude
+          : null
+      const lng =
+        typeof body.longitude === 'number' && Number.isFinite(body.longitude) && Math.abs(body.longitude) <= 180
+          ? body.longitude
+          : null
+
+      let photoData = null
+      if (typeof body.photoData === 'string' && body.photoData.length > 0) {
+        if (
+          !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.photoData) ||
+          body.photoData.length > 360_000
+        ) {
+          sendJson(res, 400, {
+            ok: false,
+            error: 'Photo attachment must be a compressed JPEG, PNG, or WebP image under 270 KB.',
+          })
+          return
+        }
+        photoData = body.photoData
+      }
 
       const authorName = activeUser
         ? isAnonymous
@@ -933,8 +993,8 @@ const server = createServer(async (req, res) => {
 
       db.prepare(
         `INSERT INTO submissions
-          (id, reference_code, user_id, author_name, author_email, type, category, title, location, neighbourhood, severity, description, status, admin_note, upvotes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, 1, ?, ?)`,
+          (id, reference_code, user_id, author_name, author_email, type, issue_subtype, category, title, location, landmark_note, neighbourhood, severity, description, obstruction_tags, latitude, longitude, photo_data, status, admin_note, upvotes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', NULL, 1, ?, ?)`,
       ).run(
         id,
         referenceCode,
@@ -942,12 +1002,18 @@ const server = createServer(async (req, res) => {
         authorName,
         authorEmail,
         type,
+        issueSubtype,
         category,
         title,
         location,
+        landmarkNote,
         neighbourhood,
         severity,
         description,
+        obstructionTags.length > 0 ? JSON.stringify(obstructionTags) : null,
+        lat,
+        lng,
+        photoData,
         nowIso,
         nowIso,
       )

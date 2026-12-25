@@ -20,6 +20,7 @@ import type {
   SubmissionType,
 } from '../types'
 import {
+  ISSUE_SUBTYPE_META,
   SEVERITY_META,
   STATUS_META,
   SUBMISSION_CATEGORIES,
@@ -610,6 +611,17 @@ export function FeedbackView({
                         >
                           {item.type}
                         </span>
+                        {item.issueSubtype && ISSUE_SUBTYPE_META[item.issueSubtype] && (
+                          <span
+                            className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full"
+                            style={{
+                              backgroundColor: ISSUE_SUBTYPE_META[item.issueSubtype].bg,
+                              color: ISSUE_SUBTYPE_META[item.issueSubtype].color,
+                            }}
+                          >
+                            {ISSUE_SUBTYPE_META[item.issueSubtype].shortLabel}
+                          </span>
+                        )}
                         <span
                           className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full"
                           style={{ backgroundColor: sevMeta.bg, color: sevMeta.color }}
@@ -638,6 +650,45 @@ export function FeedbackView({
                     </div>
 
                     <p className="text-sm text-[var(--text)] leading-relaxed">{item.description}</p>
+
+                    {item.landmarkNote && (
+                      <p className="text-xs font-medium text-[var(--text-muted)]">
+                        Landmark: {item.landmarkNote}
+                      </p>
+                    )}
+
+                    {item.obstructionTags && item.obstructionTags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {item.obstructionTags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--text-muted)]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {item.photoData && (
+                      <img
+                        src={item.photoData}
+                        alt={`Photo reported for ${item.title}`}
+                        className="w-full max-h-56 object-cover rounded-2xl border border-[var(--border)]"
+                      />
+                    )}
+
+                    {typeof item.latitude === 'number' && typeof item.longitude === 'number' && (
+                      <a
+                        href={`https://maps.google.com/?q=${item.latitude},${item.longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent)] hover:underline"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        GPS Pin: {item.latitude.toFixed(5)}, {item.longitude.toFixed(5)}
+                      </a>
+                    )}
 
                     {item.adminNote && (
                       <div className="p-3.5 rounded-2xl bg-[var(--accent-soft)]/70 border border-[var(--accent)]/25 space-y-1">

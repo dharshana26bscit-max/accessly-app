@@ -89,12 +89,18 @@ db.exec(`
     author_name TEXT NOT NULL,
     author_email TEXT,
     type TEXT NOT NULL,
+    issue_subtype TEXT,
     category TEXT NOT NULL,
     title TEXT NOT NULL,
     location TEXT NOT NULL,
+    landmark_note TEXT,
     neighbourhood TEXT NOT NULL,
     severity TEXT NOT NULL,
     description TEXT NOT NULL,
+    obstruction_tags TEXT,
+    latitude REAL,
+    longitude REAL,
+    photo_data TEXT,
     status TEXT NOT NULL DEFAULT 'open',
     admin_note TEXT,
     upvotes INTEGER NOT NULL DEFAULT 0,
@@ -109,6 +115,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_submissions_type ON submissions(type);
   CREATE INDEX IF NOT EXISTS idx_submissions_area ON submissions(neighbourhood);
 `)
+
+// Safe additive migration for existing SQLite databases created before prompt 7
+const submissionCols = new Set(
+  db.prepare('PRAGMA table_info(submissions)').all().map((c) => c.name),
+)
+const migrations = [
+  ['issue_subtype', 'ALTER TABLE submissions ADD COLUMN issue_subtype TEXT'],
+  ['landmark_note', 'ALTER TABLE submissions ADD COLUMN landmark_note TEXT'],
+  ['obstruction_tags', 'ALTER TABLE submissions ADD COLUMN obstruction_tags TEXT'],
+  ['latitude', 'ALTER TABLE submissions ADD COLUMN latitude REAL'],
+  ['longitude', 'ALTER TABLE submissions ADD COLUMN longitude REAL'],
+  ['photo_data', 'ALTER TABLE submissions ADD COLUMN photo_data TEXT'],
+]
+for (const [col, sql] of migrations) {
+  if (!submissionCols.has(col)) db.exec(sql)
+}
 
 export function generateHex(byteLength = 16) {
   return randomBytes(byteLength).toString('hex')
@@ -299,4 +321,13 @@ export function seedSubmissions() {
 
 seedDemoAccount()
 seedSubmissions()
+// Backfill subtype & tags on initial seeded samples if missing
+db.prepare(
+  `UPDATE submissions SET issue_subtype = 'accessibility_problem', obstruction_tags = ?
+   WHERE id = 'sub-seed-1' AND issue_subtype IS NULL`,
+).run(JSON.stringify(['Dim lighting', 'Evening visibility risk']))
+db.prepare(
+  `UPDATE submissions SET issue_subtype = 'blocked_pathway', obstruction_tags = ?
+   WHERE id = 'sub-seed-3' AND issue_subtype IS NULL`,
+).run(JSON.stringify(['Parked vehicle', 'Wheelchair impassable']))
 cleanupExpiredRows()

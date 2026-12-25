@@ -15,11 +15,13 @@ import { Toast } from './components/Toast'
 import { FEATURE_META, INITIAL_STATE } from './data/seed'
 import type {
   AccessibilitySettings,
+  AccessibilitySubmission,
   AppState,
   AuditRating,
   AuditRecord,
   AuthSession,
   FeatureKey,
+  IssueSubtype,
   Place,
   PlaceCategory,
   Severity,
@@ -42,6 +44,8 @@ export function App() {
   const [openPlaceId, setOpenPlaceId] = useState<string | null>(null)
   const [auditInitialPlaceId, setAuditInitialPlaceId] = useState<string | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
+  const [reportSubtype, setReportSubtype] = useState<IssueSubtype>('damaged_footpath')
+  const [reportKey, setReportKey] = useState(0)
   const [a11yOpen, setA11yOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -273,36 +277,37 @@ export function App() {
     return newRecord
   }
 
-  const handleReportBarrier = (payload: {
-    title: string
-    location: string
-    neighbourhood: string
-    description: string
-    severity: Severity
-  }) => {
+  const openHazardReport = (subtype: IssueSubtype = 'damaged_footpath') => {
+    setReportSubtype(subtype)
+    setReportKey((k) => k + 1)
+    setReportOpen(true)
+  }
+
+  const handleHazardSubmitted = (sub: AccessibilitySubmission) => {
+    const severityForFeed: Severity =
+      sub.severity === 'critical' ? 'high' : sub.severity
     setState((prev) => ({
       ...prev,
       updates: [
         {
-          id: `upd-bar-${Date.now()}`,
+          id: `upd-${sub.id}`,
           type: 'barrier',
-          title: payload.title,
-          location: payload.location,
-          neighbourhood: payload.neighbourhood,
-          description: payload.description,
-          author: authorLabel,
+          title: `[${sub.referenceCode}] ${sub.title}`,
+          location: sub.location,
+          neighbourhood: sub.neighbourhood,
+          description: sub.description,
+          author: sub.authorName,
           createdAt: 'Just now',
           confirmations: 1,
           confirmedByMe: false,
           submittedByMe: true,
-          severity: payload.severity,
+          severity: severityForFeed,
           resolved: false,
         },
         ...prev.updates,
       ],
     }))
-    showToast('Barrier alert posted (+25 pts)')
-    setActiveTab('community')
+    showToast(`Report saved (${sub.referenceCode})! +25 pts`)
   }
 
   const handleConfirmUpdate = (updateId: string) => {
@@ -437,7 +442,7 @@ export function App() {
       neighbourhood={state.neighbourhood}
       session={session}
       onOpenA11y={() => setA11yOpen(true)}
-      onOpenReport={() => setReportOpen(true)}
+      onOpenReport={() => openHazardReport('damaged_footpath')}
       onOpenAuth={handleOpenAuth}
       onSignOut={handleSignOut}
     >
@@ -475,7 +480,7 @@ export function App() {
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}
           onOpenProgress={() => setActiveTab('progress')}
-          onOpenReport={() => setReportOpen(true)}
+          onOpenReport={(subtype) => openHazardReport(subtype ?? 'damaged_footpath')}
         />
       )}
 
@@ -563,10 +568,13 @@ export function App() {
 
       {reportOpen && (
         <ReportBarrierModal
+          key={reportKey}
           open={reportOpen}
+          session={session}
           defaultNeighbourhood={state.neighbourhood}
+          initialSubtype={reportSubtype}
           onClose={() => setReportOpen(false)}
-          onSubmit={handleReportBarrier}
+          onSubmitted={handleHazardSubmitted}
         />
       )}
 

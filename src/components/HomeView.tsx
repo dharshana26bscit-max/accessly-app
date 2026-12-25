@@ -4,10 +4,12 @@ import {
   AlignJustify,
   ArrowRight,
   Award,
+  Ban,
   Bookmark,
   CheckCircle2,
   ClipboardCheck,
   Compass,
+  Construction,
   Contrast,
   MapPin,
   Moon,
@@ -25,6 +27,7 @@ import type {
   AppState,
   AuthSession,
   FeatureKey,
+  IssueSubtype,
   Place,
 } from '../types'
 import { categoryTint } from '../utils/categoryTint'
@@ -44,7 +47,7 @@ interface HomeViewProps {
   onOpenCommunity: () => void
   onOpenFeedback: (type?: 'feedback' | 'complaint') => void
   onOpenProgress: () => void
-  onOpenReport: () => void
+  onOpenReport: (subtype?: IssueSubtype) => void
 }
 
 const COVERAGE_FEATURES: FeatureKey[] = [
@@ -445,6 +448,69 @@ export function HomeView({
         </div>
       </section>
 
+      {/* QUICK HAZARD REPORT LAUNCHER */}
+      <section aria-label="Report pathway or accessibility hazard" className="app-card rounded-[1.75rem] p-5 sm:p-6 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
+              Spot a hazard on your route?
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Submit a tracked report with optional GPS pin and photo evidence.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenFeedback('complaint')}
+            className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
+          >
+            View all reports
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onOpenReport('damaged_footpath')}
+            className="p-4 rounded-2xl bg-[var(--warn-soft)]/70 border border-[var(--warn)]/20 hover:border-[var(--warn)]/50 text-left transition-all flex items-center gap-3 cursor-pointer"
+          >
+            <span className="w-10 h-10 rounded-xl bg-[var(--warn-soft)] text-[var(--warn)] flex items-center justify-center shrink-0">
+              <Construction className="w-5 h-5" />
+            </span>
+            <div>
+              <div className="text-sm font-extrabold">Damaged Footpath</div>
+              <div className="text-[11px] text-[var(--text-muted)]">Cracks, slabs, potholes</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenReport('blocked_pathway')}
+            className="p-4 rounded-2xl bg-[var(--bad-soft)]/70 border border-[var(--bad)]/20 hover:border-[var(--bad)]/50 text-left transition-all flex items-center gap-3 cursor-pointer"
+          >
+            <span className="w-10 h-10 rounded-xl bg-[var(--bad-soft)] text-[var(--bad)] flex items-center justify-center shrink-0">
+              <Ban className="w-5 h-5" />
+            </span>
+            <div>
+              <div className="text-sm font-extrabold">Blocked Pathway</div>
+              <div className="text-[11px] text-[var(--text-muted)]">Cars, debris, works</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenReport('accessibility_problem')}
+            className="p-4 rounded-2xl bg-[var(--info-soft)]/70 border border-[var(--info)]/20 hover:border-[var(--info)]/50 text-left transition-all flex items-center gap-3 cursor-pointer"
+          >
+            <span className="w-10 h-10 rounded-xl bg-[var(--info-soft)] text-[var(--info)] flex items-center justify-center shrink-0">
+              <Accessibility className="w-5 h-5" />
+            </span>
+            <div>
+              <div className="text-sm font-extrabold">Access Problem</div>
+              <div className="text-[11px] text-[var(--text-muted)]">Ramps, lifts, doors</div>
+            </div>
+          </button>
+        </div>
+      </section>
+
       {/* BUILT-IN ACCESSIBILITY FEATURES */}
       <section aria-label="Built-in accessibility features" className="app-card rounded-[1.75rem] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -646,7 +712,7 @@ export function HomeView({
                 File Complaint
               </button>
             </div>
-            <button type="button" onClick={onOpenReport} className="sr-only">
+            <button type="button" onClick={() => onOpenReport('damaged_footpath')} className="sr-only">
               Quick report barrier
             </button>
           </div>
