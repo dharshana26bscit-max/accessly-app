@@ -531,6 +531,7 @@ export function App() {
           updates={state.updates}
           localAudits={state.audits}
           neighbourhood={state.neighbourhood}
+          currentUserId={session?.userId ?? null}
           onOpenReport={() => openHazardReport('damaged_footpath')}
           onOpenFeedback={() => {
             setFeedbackType('feedback')

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -12,6 +13,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Table2,
   ThumbsUp,
   X,
@@ -41,6 +43,7 @@ interface CommunityViewProps {
   updates: CommunityUpdate[]
   localAudits: AuditRecord[]
   neighbourhood: string
+  currentUserId?: string | null
   onOpenReport: () => void
   onOpenFeedback: () => void
   onOpenPlaceById: (placeId: string) => void
@@ -50,6 +53,7 @@ interface CommunityViewProps {
 type KindFilter = 'all' | 'complaint' | 'feedback' | 'audit'
 type GroupBy = 'none' | 'status' | 'type' | 'neighbourhood'
 type SortBy = 'newest' | 'oldest' | 'urgency' | 'supported'
+type DateRange = 'all' | '24h' | '7d' | '30d'
 type LayoutMode = 'list' | 'table'
 
 interface UnifiedReportItem {
@@ -96,6 +100,7 @@ export function CommunityView({
   updates,
   localAudits,
   neighbourhood,
+  currentUserId,
   onOpenReport,
   onOpenFeedback,
   onOpenPlaceById,
@@ -109,8 +114,17 @@ export function CommunityView({
 
   // Controls
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
+  const [subtypeFilter, setSubtypeFilter] = useState<string>('all')
   const [areaFilter, setAreaFilter] = useState<string>('All Areas')
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | 'all'>('all')
+  const [severities, setSeverities] = useState<SubmissionSeverity[]>([])
+  const [dateRange, setDateRange] = useState<DateRange>('all')
+  const [tagFilter, setTagFilter] = useState<string>('all')
+  const [onlyWithPhotos, setOnlyWithPhotos] = useState(false)
+  const [onlyWithGps, setOnlyWithGps] = useState(false)
+  const [onlyWithReply, setOnlyWithReply] = useState(false)
+  const [onlyMine, setOnlyMine] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [groupBy, setGroupBy] = useState<GroupBy>('status')
   const [sortBy, setSortBy] = useState<SortBy>('newest')
   const [layout, setLayout] = useState<LayoutMode>('list')
@@ -253,13 +267,41 @@ export function CommunityView({
     return out
   }, [dbOnline, submissions, dbAudits, localAudits, updates, baseTimestamp])
 
-  // Apply search, filters, and sort
+  // Dynamic tag options collected from all reports
+  const availableTags = useMemo(() => {
+    const set = new Set<string>()
+    for (const item of unifiedItems) {
+      for (const tag of item.tags) set.add(tag)
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b))
+  }, [unifiedItems])
+
+  // Apply search, multi-facet filters, and sort
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const cutoffMs =
+      dateRange === '24h'
+        ? baseTimestamp - 86_400_000
+        : dateRange === '7d'
+          ? baseTimestamp - 7 * 86_400_000
+          : dateRange === '30d'
+            ? baseTimestamp - 30 * 86_400_000
+            : 0
+
     const list = unifiedItems.filter((item) => {
       if (kindFilter !== 'all' && item.kind !== kindFilter) return false
+      if (subtypeFilter !== 'all' && item.categoryLabel !== subtypeFilter) return false
       if (areaFilter !== 'All Areas' && item.neighbourhood !== areaFilter) return false
       if (statusFilter !== 'all' && item.status !== statusFilter) return false
+      if (severities.length > 0 && !severities.includes(item.severity)) return false
+      if (cutoffMs > 0 && item.createdAtMs < cutoffMs) return false
+      if (tagFilter !== 'all' && !item.tags.includes(tagFilter)) return false
+      if (onlyWithPhotos && item.photoCount === 0) return false
+      if (onlyWithGps && (typeof item.latitude !== 'number' || typeof item.longitude !== 'number')) {
+        return false
+      }
+      if (onlyWithReply && !item.adminNote) return false
+      if (onlyMine && (!currentUserId || item.submissionRef?.userId !== currentUserId)) return false
       if (!q) return true
       return (
         item.title.toLowerCase().includes(q) ||
@@ -268,6 +310,8 @@ export function CommunityView({
         item.categoryLabel.toLowerCase().includes(q) ||
         item.author.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
+        (item.landmarkNote?.toLowerCase().includes(q) ?? false) ||
+        (item.adminNote?.toLowerCase().includes(q) ?? false) ||
         item.tags.some((t) => t.toLowerCase().includes(q))
       )
     })
@@ -286,7 +330,70 @@ export function CommunityView({
     })
 
     return list
-  }, [unifiedItems, kindFilter, areaFilter, statusFilter, query, sortBy])
+  }, [
+    unifiedItems,
+    kindFilter,
+    subtypeFilter,
+    areaFilter,
+    statusFilter,
+    severities,
+    dateRange,
+    tagFilter,
+    onlyWithPhotos,
+    onlyWithGps,
+    onlyWithReply,
+    onlyMine,
+    currentUserId,
+    baseTimestamp,
+    query,
+    sortBy,
+  ])
+
+  const advancedFilterCount = [
+    subtypeFilter !== 'all',
+    severities.length > 0,
+    dateRange !== 'all',
+    tagFilter !== 'all',
+    onlyWithPhotos,
+    onlyWithGps,
+    onlyWithReply,
+    onlyMine,
+  ].filter(Boolean).length
+
+  const resetAllFilters = () => {
+    setKindFilter('all')
+    setSubtypeFilter('all')
+    setAreaFilter('All Areas')
+    setStatusFilter('all')
+    setSeverities([])
+    setDateRange('all')
+    setTagFilter('all')
+    setOnlyWithPhotos(false)
+    setOnlyWithGps(false)
+    setOnlyWithReply(false)
+    setOnlyMine(false)
+    setQuery('')
+  }
+
+  const toggleSeverity = (sev: SubmissionSeverity) => {
+    setSeverities((prev) =>
+      prev.includes(sev) ? prev.filter((s) => s !== sev) : [...prev, sev],
+    )
+  }
+
+  const applyPreset = (preset: 'critical_open' | 'with_photos' | 'needs_review') => {
+    resetAllFilters()
+    if (preset === 'critical_open') {
+      setStatusFilter('open')
+      setSeverities(['critical', 'high'])
+      setShowAdvanced(true)
+    } else if (preset === 'with_photos') {
+      setOnlyWithPhotos(true)
+      setShowAdvanced(true)
+    } else {
+      setStatusFilter('in_review')
+    }
+  }
 
   // Grouping logic
   const groups = useMemo(() => {
@@ -330,7 +437,98 @@ export function CommunityView({
   const auditCount = unifiedItems.filter((i) => i.kind === 'audit').length
 
   const hasActiveFilters =
-    kindFilter !== 'all' || areaFilter !== 'All Areas' || statusFilter !== 'all' || query.trim() !== ''
+    kindFilter !== 'all' ||
+    areaFilter !== 'All Areas' ||
+    statusFilter !== 'all' ||
+    query.trim() !== '' ||
+    advancedFilterCount > 0
+
+  // Build removable pills for active filters
+  const activePills: { key: string; label: string; onRemove: () => void }[] = []
+  if (query.trim()) {
+    activePills.push({
+      key: 'q',
+      label: `Search: "${query.trim()}"`,
+      onRemove: () => setQuery(''),
+    })
+  }
+  if (kindFilter !== 'all') {
+    activePills.push({
+      key: 'kind',
+      label: `Type: ${kindFilter}`,
+      onRemove: () => setKindFilter('all'),
+    })
+  }
+  if (subtypeFilter !== 'all') {
+    activePills.push({
+      key: 'sub',
+      label: `Category: ${subtypeFilter}`,
+      onRemove: () => setSubtypeFilter('all'),
+    })
+  }
+  if (statusFilter !== 'all') {
+    activePills.push({
+      key: 'status',
+      label: `Status: ${STATUS_META[statusFilter].label}`,
+      onRemove: () => setStatusFilter('all'),
+    })
+  }
+  if (areaFilter !== 'All Areas') {
+    activePills.push({
+      key: 'area',
+      label: `Area: ${areaFilter}`,
+      onRemove: () => setAreaFilter('All Areas'),
+    })
+  }
+  if (severities.length > 0) {
+    activePills.push({
+      key: 'sev',
+      label: `Urgency: ${severities.map((s) => SEVERITY_META[s].label).join(', ')}`,
+      onRemove: () => setSeverities([]),
+    })
+  }
+  if (dateRange !== 'all') {
+    activePills.push({
+      key: 'date',
+      label: `Date: Last ${dateRange}`,
+      onRemove: () => setDateRange('all'),
+    })
+  }
+  if (tagFilter !== 'all') {
+    activePills.push({
+      key: 'tag',
+      label: `Tag: ${tagFilter}`,
+      onRemove: () => setTagFilter('all'),
+    })
+  }
+  if (onlyWithPhotos) {
+    activePills.push({
+      key: 'photos',
+      label: 'Has Photos',
+      onRemove: () => setOnlyWithPhotos(false),
+    })
+  }
+  if (onlyWithGps) {
+    activePills.push({
+      key: 'gps',
+      label: 'Has GPS Pin',
+      onRemove: () => setOnlyWithGps(false),
+    })
+  }
+  if (onlyWithReply) {
+    activePills.push({
+      key: 'reply',
+      label: 'Has Admin Reply',
+      onRemove: () => setOnlyWithReply(false),
+    })
+  }
+  if (onlyMine) {
+    activePills.push({
+      key: 'mine',
+      label: 'My Reports',
+      onRemove: () => setOnlyMine(false),
+    })
+  }
 
   const toggleExpanded = (id: string) => {
     setExpandedIds((prev) =>
@@ -410,7 +608,7 @@ export function CommunityView({
 
       {/* Organization Controls Toolbar */}
       <section aria-label="Filter and organize reports" className="app-card rounded-[1.75rem] p-4 sm:p-5 space-y-3.5">
-        {/* Search + Layout toggle */}
+        {/* Search + Filters drawer toggle + Layout toggle */}
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--text-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -418,7 +616,7 @@ export function CommunityView({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search code (ACC-...), location, tag, or author..."
+              placeholder="Search code (ACC-...), location, landmark, tag, or author..."
               aria-label="Search accessibility reports"
               className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] text-sm font-medium focus:border-[var(--accent)] focus:outline-none"
             />
@@ -434,72 +632,121 @@ export function CommunityView({
             )}
           </div>
 
-          <div
-            className="inline-flex p-1 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] self-start sm:self-auto"
-            role="group"
-            aria-label="Switch list layout"
-          >
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setLayout('list')}
-              aria-pressed={layout === 'list'}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                layout === 'list'
-                  ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-muted)]'
+              onClick={() => setShowAdvanced((v) => !v)}
+              aria-expanded={showAdvanced}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-xs font-extrabold transition-colors cursor-pointer shrink-0 ${
+                showAdvanced || advancedFilterCount > 0
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                  : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text)]'
               }`}
             >
-              <LayoutList className="w-4 h-4" />
-              List
+              <SlidersHorizontal className="w-4 h-4" />
+              Filters
+              {advancedFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[10px]">
+                  {advancedFilterCount}
+                </span>
+              )}
+            </button>
+
+            <div
+              className="inline-flex p-1 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)]"
+              role="group"
+              aria-label="Switch list layout"
+            >
+              <button
+                type="button"
+                onClick={() => setLayout('list')}
+                aria-pressed={layout === 'list'}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  layout === 'list'
+                    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <LayoutList className="w-4 h-4" />
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayout('table')}
+                aria-pressed={layout === 'table'}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  layout === 'table'
+                    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <Table2 className="w-4 h-4" />
+                Table
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Kind Filter Chips + Quick Search Presets */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: `All (${unifiedItems.length})` },
+                {
+                  id: 'complaint',
+                  label: `Hazards (${unifiedItems.filter((i) => i.kind === 'complaint').length})`,
+                },
+                {
+                  id: 'feedback',
+                  label: `Feedback (${unifiedItems.filter((i) => i.kind === 'feedback').length})`,
+                },
+                { id: 'audit', label: `Check-Ins (${auditCount})` },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setKindFilter(chip.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                  kindFilter === chip.id
+                    ? 'bg-[var(--text)] text-[var(--surface)] border-[var(--text)]'
+                    : 'bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="font-bold text-[var(--text-subtle)]">Quick:</span>
+            <button
+              type="button"
+              onClick={() => applyPreset('critical_open')}
+              className="px-2.5 py-1 rounded-full bg-[var(--bad-soft)] text-[var(--bad)] font-bold hover:opacity-85 cursor-pointer"
+            >
+              Urgent Open
             </button>
             <button
               type="button"
-              onClick={() => setLayout('table')}
-              aria-pressed={layout === 'table'}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                layout === 'table'
-                  ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-muted)]'
-              }`}
+              onClick={() => applyPreset('with_photos')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--info-soft)] text-[var(--info)] font-bold hover:opacity-85 cursor-pointer"
             >
-              <Table2 className="w-4 h-4" />
-              Table
+              <Camera className="w-3 h-3" />
+              With Photos
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('needs_review')}
+              className="px-2.5 py-1 rounded-full bg-[var(--warn-soft)] text-[var(--warn)] font-bold hover:opacity-85 cursor-pointer"
+            >
+              In Review
             </button>
           </div>
         </div>
 
-        {/* Kind Filter Chips */}
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: 'all', label: `All (${unifiedItems.length})` },
-              {
-                id: 'complaint',
-                label: `Hazards & Complaints (${unifiedItems.filter((i) => i.kind === 'complaint').length})`,
-              },
-              {
-                id: 'feedback',
-                label: `Feedback (${unifiedItems.filter((i) => i.kind === 'feedback').length})`,
-              },
-              { id: 'audit', label: `Check-Ins (${auditCount})` },
-            ] as const
-          ).map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => setKindFilter(chip.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
-                kindFilter === chip.id
-                  ? 'bg-[var(--text)] text-[var(--surface)] border-[var(--text)]'
-                  : 'bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)] hover:border-[var(--border-strong)]'
-              }`}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Dropdown Selectors */}
+        {/* Core Dropdown Selectors */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
           <FilterSelect
             label="Group by"
@@ -543,22 +790,126 @@ export function CommunityView({
           />
         </div>
 
+        {/* Collapsible Advanced Filters Panel */}
+        {showAdvanced && (
+          <div className="p-4 rounded-2xl bg-[var(--surface-muted)]/75 border border-[var(--border)] space-y-3.5 animate-fade-in">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <FilterSelect
+                label="Specific Issue Type"
+                value={subtypeFilter}
+                onChange={setSubtypeFilter}
+                options={[
+                  { value: 'all', label: 'All Issue Types' },
+                  { value: 'Damaged Footpath', label: 'Damaged Footpath' },
+                  { value: 'Blocked Pathway', label: 'Blocked Pathway' },
+                  { value: 'Access Problem', label: 'Accessibility Problem' },
+                  { value: 'Complaint', label: 'General Complaint' },
+                  { value: 'Feedback', label: 'Feedback' },
+                  { value: 'Check-In Audit', label: 'Check-In Audit' },
+                ]}
+              />
+              <FilterSelect
+                label="Date Range"
+                value={dateRange}
+                onChange={(v) => setDateRange(v as DateRange)}
+                options={[
+                  { value: 'all', label: 'Any time' },
+                  { value: '24h', label: 'Last 24 hours' },
+                  { value: '7d', label: 'Last 7 days' },
+                  { value: '30d', label: 'Last 30 days' },
+                ]}
+              />
+              <FilterSelect
+                label="Hazard / Barrier Tag"
+                value={tagFilter}
+                onChange={setTagFilter}
+                options={[
+                  { value: 'all', label: 'Any tag' },
+                  ...availableTags.map((t) => ({ value: t, label: t })),
+                ]}
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-subtle)] mr-1">
+                  Urgency:
+                </span>
+                {(['critical', 'high', 'medium', 'low'] as SubmissionSeverity[]).map((sev) => {
+                  const active = severities.includes(sev)
+                  const meta = SEVERITY_META[sev]
+                  return (
+                    <button
+                      key={sev}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleSeverity(sev)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                        active
+                          ? 'border-transparent'
+                          : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)]'
+                      }`}
+                      style={active ? { backgroundColor: meta.bg, color: meta.color } : undefined}
+                    >
+                      {meta.label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ToggleChip
+                  active={onlyWithPhotos}
+                  label="Has Photos"
+                  onClick={() => setOnlyWithPhotos((v) => !v)}
+                />
+                <ToggleChip
+                  active={onlyWithGps}
+                  label="Has GPS"
+                  onClick={() => setOnlyWithGps((v) => !v)}
+                />
+                <ToggleChip
+                  active={onlyWithReply}
+                  label="Has Reply"
+                  onClick={() => setOnlyWithReply((v) => !v)}
+                />
+                {currentUserId && (
+                  <ToggleChip
+                    active={onlyMine}
+                    label="My Reports"
+                    onClick={() => setOnlyMine((v) => !v)}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Active Filter Pills & Match Count */}
         {hasActiveFilters && (
-          <div className="flex items-center justify-between pt-2 border-t border-[var(--border)] text-xs">
-            <span className="font-semibold text-[var(--text-muted)]">
-              Showing {filtered.length} of {unifiedItems.length} reports
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)] text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-[var(--text-muted)] mr-1">
+                {filtered.length} of {unifiedItems.length} match:
+              </span>
+              {activePills.map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={pill.onRemove}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[11px] font-bold hover:opacity-85 cursor-pointer"
+                >
+                  <span>{pill.label}</span>
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
             <button
               type="button"
-              onClick={() => {
-                setKindFilter('all')
-                setAreaFilter('All Areas')
-                setStatusFilter('all')
-                setQuery('')
-              }}
-              className="font-bold text-[var(--accent)] hover:underline cursor-pointer"
+              onClick={resetAllFilters}
+              className="font-bold text-[var(--bad)] hover:underline cursor-pointer shrink-0"
             >
-              Reset all filters
+              Clear all
             </button>
           </div>
         )}
@@ -617,6 +968,7 @@ export function CommunityView({
                             <TableRowBundle
                               key={item.id}
                               item={item}
+                              query={query}
                               statusMeta={st}
                               sevMeta={sev}
                               expanded={expanded}
@@ -666,7 +1018,7 @@ export function CommunityView({
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
                               <span className="font-mono text-[10.5px] font-extrabold px-2 py-0.5 rounded-md bg-[var(--surface-muted)] border border-[var(--border)]">
-                                {item.refCode}
+                                <HighlightText text={item.refCode} query={query} />
                               </span>
                               <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[var(--surface-muted)] text-[var(--text-muted)]">
                                 {item.categoryLabel}
@@ -695,11 +1047,13 @@ export function CommunityView({
                               )}
                             </div>
 
-                            <h3 className="text-base font-extrabold leading-snug">{item.title}</h3>
+                            <h3 className="text-base font-extrabold leading-snug">
+                              <HighlightText text={item.title} query={query} />
+                            </h3>
                             <p className="text-xs text-[var(--text-muted)] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               <span className="inline-flex items-center gap-1">
                                 <MapPin className="w-3.5 h-3.5 shrink-0" />
-                                {item.location} · {item.neighbourhood}
+                                <HighlightText text={item.location} query={query} /> · {item.neighbourhood}
                               </span>
                               <span>
                                 • {item.author} · {formatRelativeDate(item.createdAtIso)}
@@ -822,6 +1176,7 @@ export function CommunityView({
 
 function TableRowBundle({
   item,
+  query,
   statusMeta,
   sevMeta,
   expanded,
@@ -831,6 +1186,7 @@ function TableRowBundle({
   onOpenPlace,
 }: {
   item: UnifiedReportItem
+  query: string
   statusMeta: { label: string; color: string; bg: string }
   sevMeta: { label: string; color: string; bg: string }
   expanded: boolean
@@ -843,11 +1199,15 @@ function TableRowBundle({
     <>
       <tr className="hover:bg-[var(--surface-muted)]/50 transition-colors">
         <td className="py-3 px-4 font-mono text-[11px] font-extrabold whitespace-nowrap">
-          {item.refCode}
+          <HighlightText text={item.refCode} query={query} />
         </td>
         <td className="py-3 px-4 max-w-[260px]">
-          <div className="font-bold truncate">{item.title}</div>
-          <div className="text-[11px] text-[var(--text-muted)] truncate">{item.location}</div>
+          <div className="font-bold truncate">
+            <HighlightText text={item.title} query={query} />
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)] truncate">
+            <HighlightText text={item.location} query={query} />
+          </div>
         </td>
         <td className="py-3 px-4 text-xs font-semibold text-[var(--text-muted)] hidden md:table-cell whitespace-nowrap">
           {item.categoryLabel}
@@ -991,5 +1351,54 @@ function FilterSelect({
         ))}
       </select>
     </label>
+  )
+}
+
+function ToggleChip({
+  active,
+  label,
+  onClick,
+}: {
+  active: boolean
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+        active
+          ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+          : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)]/50'
+      }`}
+    >
+      {label}
+    </button>
+  )
+}
+
+function HighlightText({ text, query }: { text: string; query: string }) {
+  const q = query.trim()
+  if (!q) return <>{text}</>
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const regex = new RegExp(`(${escaped})`, 'ig')
+  const parts = text.split(regex)
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.toLowerCase() === q.toLowerCase() ? (
+          <mark
+            key={i}
+            className="bg-[#fef08a] text-[#10241f] rounded px-0.5 font-extrabold"
+          >
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
   )
 }
