@@ -10,7 +10,6 @@ import {
   MessageSquareText,
   RefreshCw,
   Search,
-  Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -23,11 +22,11 @@ import type {
   AdminOverviewStats,
   AdminUserRecord,
   AppState,
+  AuditRecord,
   AuthAuditEvent,
   AuthSession,
   MemberRole,
   Place,
-  SubmissionStatus,
 } from '../types'
 import {
   adminDeleteUser,
@@ -42,16 +41,10 @@ import {
 } from '../utils/auth'
 import { scoreTone } from '../utils/scoring'
 import {
-  ISSUE_SUBTYPE_META,
-  SEVERITY_META,
-  STATUS_META,
-  SUBMISSION_STATUS_OPTIONS,
-  adminDeleteSubmission,
-  adminUpdateSubmissionStatus,
   fetchAdminSubmissions,
-  formatRelativeDate,
+  fetchAuditsFromDb,
 } from '../utils/submissions'
-import { PhotoGallery } from './PhotoGallery'
+import { AdminReportsPanel } from './AdminReportsPanel'
 
 interface AdminDashboardViewProps {
   session: AuthSession
@@ -90,9 +83,7 @@ export function AdminDashboardView({
   const [users, setUsers] = useState<AdminUserRecord[]>([])
   const [events, setEvents] = useState<AuthAuditEvent[]>([])
   const [submissions, setSubmissions] = useState<AccessibilitySubmission[]>([])
-  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({})
-  const [draftStatuses, setDraftStatuses] = useState<Record<string, SubmissionStatus>>({})
-  const [subTypeFilter, setSubTypeFilter] = useState<'all' | 'complaint' | 'feedback'>('all')
+  const [audits, setAudits] = useState<AuditRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -106,11 +97,12 @@ export function AdminDashboardView({
   const loadAll = useCallback(async () => {
     setLoading(true)
     setError(null)
-    const [ov, us, lg, sb] = await Promise.all([
+    const [ov, us, lg, sb, au] = await Promise.all([
       fetchAdminOverview(),
       fetchAdminUsers(),
       fetchAdminAuditLog(),
       fetchAdminSubmissions(),
+      fetchAuditsFromDb(),
     ])
     if (!ov.ok) {
       setError(ov.error)
@@ -121,6 +113,7 @@ export function AdminDashboardView({
     if (us.ok) setUsers(us.users)
     if (lg.ok) setEvents(lg.events)
     if (sb.ok) setSubmissions(sb.submissions)
+    if (au) setAudits(au)
     setLoading(false)
   }, [])
 
@@ -131,7 +124,8 @@ export function AdminDashboardView({
       fetchAdminUsers(),
       fetchAdminAuditLog(),
       fetchAdminSubmissions(),
-    ]).then(([ov, us, lg, sb]) => {
+      fetchAuditsFromDb(),
+    ]).then(([ov, us, lg, sb, au]) => {
       if (!active) return
       if (!ov.ok) {
         setError(ov.error)
@@ -142,6 +136,7 @@ export function AdminDashboardView({
       if (us.ok) setUsers(us.users)
       if (lg.ok) setEvents(lg.events)
       if (sb.ok) setSubmissions(sb.submissions)
+      if (au) setAudits(au)
       setLoading(false)
     })
     return () => {
@@ -165,10 +160,6 @@ export function AdminDashboardView({
   const openSubmissionsCount = useMemo(
     () => submissions.filter((s) => s.status === 'pending' || s.status === 'in_progress').length,
     [submissions],
-  )
-  const filteredSubmissions = useMemo(
-    () => submissions.filter((s) => (subTypeFilter === 'all' ? true : s.type === subTypeFilter)),
-    [submissions, subTypeFilter],
   )
 
   const filteredUsers = useMemo(() => {
@@ -485,222 +476,14 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* FEEDBACK & COMPLAINTS TRIAGE TAB */}
+      {/* FEEDBACK & REPORTS MANAGEMENT PANEL */}
       {section === 'submissions' && (
-        <div className="space-y-4 animate-fade-in">
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: 'all', label: `All (${submissions.length})` },
-                { id: 'complaint', label: `Complaints (${submissions.filter((s) => s.type === 'complaint').length})` },
-                { id: 'feedback', label: `Feedback (${submissions.filter((s) => s.type === 'feedback').length})` },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubTypeFilter(t.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
-                  subTypeFilter === t.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
-                    : 'bg-[var(--surface)] text-[var(--text-muted)] border-[var(--border)]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {filteredSubmissions.length === 0 ? (
-            <div className="app-card rounded-3xl p-8 text-center text-sm text-[var(--text-muted)]">
-              No feedback or complaints in this filter.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredSubmissions.map((item) => {
-                const statusVal = draftStatuses[item.id] ?? item.status
-                const noteVal = draftNotes[item.id] ?? item.adminNote ?? ''
-                const sevMeta = SEVERITY_META[item.severity]
-                const stMeta = STATUS_META[item.status]
-                const busy = busyId === item.id
-                return (
-                  <article key={item.id} className="app-card rounded-3xl p-5 space-y-3.5">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-[var(--surface-muted)] border border-[var(--border)]">
-                          {item.referenceCode}
-                        </span>
-                        <span
-                          className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                            item.type === 'complaint'
-                              ? 'bg-[var(--bad-soft)] text-[var(--bad)]'
-                              : 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                          }`}
-                        >
-                          {item.type}
-                        </span>
-                        {item.issueSubtype && ISSUE_SUBTYPE_META[item.issueSubtype] && (
-                          <span
-                            className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full"
-                            style={{
-                              backgroundColor: ISSUE_SUBTYPE_META[item.issueSubtype].bg,
-                              color: ISSUE_SUBTYPE_META[item.issueSubtype].color,
-                            }}
-                          >
-                            {ISSUE_SUBTYPE_META[item.issueSubtype].shortLabel}
-                          </span>
-                        )}
-                        <span
-                          className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full"
-                          style={{ backgroundColor: sevMeta.bg, color: sevMeta.color }}
-                        >
-                          {sevMeta.label}
-                        </span>
-                      </div>
-
-                      <span
-                        className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full"
-                        style={{ backgroundColor: stMeta.bg, color: stMeta.color }}
-                      >
-                        {stMeta.label}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="text-base font-extrabold">{item.title}</h3>
-                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                        {item.location} · {item.neighbourhood} · {item.category} ·{' '}
-                        {item.authorName}
-                        {item.authorEmail ? ` (${item.authorEmail})` : ''} ·{' '}
-                        {formatRelativeDate(item.createdAt)} · {item.upvotes} support
-                      </p>
-                    </div>
-
-                    <p className="text-sm text-[var(--text)] leading-relaxed">{item.description}</p>
-
-                    {item.obstructionTags && item.obstructionTags.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {item.obstructionTags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--text-muted)]"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <PhotoGallery
-                      photos={item.photos}
-                      fallbackPhotoData={item.photoData}
-                      title={item.title}
-                      compact
-                    />
-
-                    {/* Admin Response & Status Controls */}
-                    <div className="p-3.5 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] space-y-3">
-                      <div className="space-y-1.5">
-                        <span className="block text-[11px] font-bold text-[var(--text-muted)]">
-                          Update status
-                        </span>
-                        <div
-                          role="group"
-                          aria-label={`Status options for ${item.referenceCode}`}
-                          className="grid grid-cols-2 sm:grid-cols-4 gap-2"
-                        >
-                          {SUBMISSION_STATUS_OPTIONS.map((opt) => {
-                            const meta = STATUS_META[opt]
-                            const active = statusVal === opt
-                            return (
-                              <button
-                                key={opt}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() =>
-                                  setDraftStatuses((prev) => ({
-                                    ...prev,
-                                    [item.id]: opt,
-                                  }))
-                                }
-                                className={`py-2 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                                  active
-                                    ? 'border-transparent shadow-xs ring-2 ring-current/30'
-                                    : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--border-strong)]'
-                                }`}
-                                style={
-                                  active ? { backgroundColor: meta.bg, color: meta.color } : undefined
-                                }
-                              >
-                                {meta.label}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-bold mb-1 text-[var(--text-muted)]">
-                          Official admin response (visible to community)
-                        </label>
-                        <input
-                          type="text"
-                          value={noteVal}
-                          onChange={(e) =>
-                            setDraftNotes((prev) => ({
-                              ...prev,
-                              [item.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Share action taken, reason for rejection, work order ID, or thank-you note..."
-                          className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-medium"
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void runAction(item.id, async () => {
-                              const res = await adminDeleteSubmission(item.id)
-                              if (res.ok) onNotify(`Removed ${item.referenceCode}`)
-                              else onNotify(res.error)
-                            })
-                          }
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-[var(--bad)] hover:bg-[var(--bad-soft)] cursor-pointer disabled:opacity-60"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void runAction(item.id, async () => {
-                              const res = await adminUpdateSubmissionStatus(item.id, {
-                                status: statusVal,
-                                adminNote: noteVal,
-                              })
-                              if (res.ok) {
-                                onNotify(
-                                  `Updated ${item.referenceCode} to ${STATUS_META[statusVal].label}`,
-                                )
-                              } else onNotify(res.error)
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer disabled:opacity-60"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          Save Response
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
-          )}
-        </div>
+        <AdminReportsPanel
+          submissions={submissions}
+          audits={audits}
+          onReload={loadAll}
+          onNotify={onNotify}
+        />
       )}
 
       {/* USERS MANAGEMENT TAB */}

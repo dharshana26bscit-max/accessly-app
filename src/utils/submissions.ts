@@ -309,6 +309,97 @@ export async function adminUpdateSubmissionStatus(
   return { ok: true, submission: data.submission }
 }
 
+export async function adminBulkUpdateStatus(
+  ids: string[],
+  status: SubmissionStatus,
+  adminNote = '',
+): Promise<{ ok: true; updatedCount: number } | { ok: false; error: string }> {
+  const { status: httpStatus, data, networkError } = await request<{
+    ok: boolean
+    updatedCount?: number
+    error?: string
+  }>('/admin/submissions/bulk-status', {
+    method: 'POST',
+    body: JSON.stringify({ ids, status, adminNote }),
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (httpStatus >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Bulk update failed.' }
+  }
+  return { ok: true, updatedCount: data.updatedCount ?? ids.length }
+}
+
+export async function adminBulkDeleteSubmissions(
+  ids: string[],
+): Promise<{ ok: true; deletedCount: number } | { ok: false; error: string }> {
+  const { status: httpStatus, data, networkError } = await request<{
+    ok: boolean
+    deletedCount?: number
+    error?: string
+  }>('/admin/submissions/bulk-delete', {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (httpStatus >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Bulk delete failed.' }
+  }
+  return { ok: true, deletedCount: data.deletedCount ?? ids.length }
+}
+
+export function exportSubmissionsCsv(items: AccessibilitySubmission[]): void {
+  const escape = (val: unknown) => {
+    const str = String(val ?? '')
+    return `"${str.replaceAll('"', '""')}"`
+  }
+  const headers = [
+    'Reference Code',
+    'Type',
+    'Issue Subtype',
+    'Category',
+    'Status',
+    'Urgency',
+    'Title',
+    'Location',
+    'Neighbourhood',
+    'Reporter Name',
+    'Reporter Email',
+    'Support Votes',
+    'Photos',
+    'Admin Response',
+    'Created At',
+    'Updated At',
+  ]
+  const rows = items.map((s) => [
+    s.referenceCode,
+    s.type,
+    s.issueSubtype ?? '',
+    s.category,
+    STATUS_META[s.status].label,
+    SEVERITY_META[s.severity].label,
+    s.title,
+    s.location,
+    s.neighbourhood,
+    s.authorName,
+    s.authorEmail ?? '',
+    s.upvotes,
+    s.photos?.length ?? (s.photoData ? 1 : 0),
+    s.adminNote ?? '',
+    s.createdAt,
+    s.updatedAt,
+  ])
+  const csv = [headers, ...rows].map((r) => r.map(escape).join(',')).join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `accessly-reports-${new Date().toISOString().slice(0, 10)}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 export async function adminDeleteSubmission(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {

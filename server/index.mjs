@@ -1175,17 +1175,119 @@ const server = createServer(async (req, res) => {
       return
     }
 
-    // 19. Admin list all submissions (includes reporter email)
+    // 19. Admin list all submissions (includes reporter email and status timeline history)
     if (req.method === 'GET' && pathname === '/api/admin/submissions') {
       const admin = requireAdmin(req, res)
       if (!admin) return
       const rows = db
-        .prepare('SELECT * FROM submissions ORDER BY created_at DESC LIMIT 200')
+        .prepare('SELECT * FROM submissions ORDER BY created_at DESC LIMIT 250')
         .all()
       sendJson(res, 200, {
         ok: true,
-        submissions: rows.map((r) => toSubmissionDto(r, true)),
+        submissions: rows.map((r) => toSubmissionDto(r, true, true)),
       })
+      return
+    }
+
+    // 19b. Admin bulk status update
+    if (req.method === 'POST' && pathname === '/api/admin/submissions/bulk-status') {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const body = await readJsonBody(req)
+      const ids = Array.isArray(body.ids)
+        ? Array.from(new Set(body.ids.filter((id) => typeof id === 'string' && id.trim())))
+        : []
+      const nextStatus = String(body.status || '')
+      const adminNote =
+        typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 600) : ''
+
+      if (ids.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'Select at least one report to update.' })
+        return
+      }
+      if (!ALLOWED_SUB_STATUSES.has(nextStatus)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid status specified.' })
+        return
+      }
+
+      const nowIso = new Date().toISOString()
+      const updateStmt = db.prepare(
+        'UPDATE submissions SET status = ?, admin_note = COALESCE(NULLIF(?, \'\'), admin_note), updated_at = ? WHERE id = ?',
+      )
+      const histStmt = db.prepare(
+        `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      const findStmt = db.prepare('SELECT id FROM submissions WHERE id = ?')
+
+      let updatedCount = 0
+      db.exec('BEGIN')
+      try {
+        for (const id of ids) {
+          if (!findStmt.get(id)) continue
+          updateStmt.run(nextStatus, adminNote, nowIso, id)
+          histStmt.run(
+            id,
+            nextStatus,
+            adminNote || `Bulk updated to ${nextStatus.replace('_', ' ')}.`,
+            `${admin.name} (Admin)`,
+            nowIso,
+          )
+          updatedCount++
+        }
+        db.exec('COMMIT')
+      } catch (err) {
+        db.exec('ROLLBACK')
+        throw err
+      }
+
+      logAuthEvent({
+        userId: admin.user_id,
+        email: admin.email,
+        event: 'ADMIN_BULK_STATUS_UPDATE',
+        origin,
+      })
+
+      sendJson(res, 200, { ok: true, updatedCount, status: nextStatus })
+      return
+    }
+
+    // 19c. Admin bulk delete
+    if (req.method === 'POST' && pathname === '/api/admin/submissions/bulk-delete') {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const body = await readJsonBody(req)
+      const ids = Array.isArray(body.ids)
+        ? Array.from(new Set(body.ids.filter((id) => typeof id === 'string' && id.trim())))
+        : []
+
+      if (ids.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'Select at least one report to delete.' })
+        return
+      }
+
+      const delStmt = db.prepare('DELETE FROM submissions WHERE id = ?')
+      let deletedCount = 0
+      db.exec('BEGIN')
+      try {
+        for (const id of ids) {
+          const resDel = delStmt.run(id)
+          deletedCount += resDel.changes
+        }
+        db.exec('COMMIT')
+      } catch (err) {
+        db.exec('ROLLBACK')
+        throw err
+      }
+
+      logAuthEvent({
+        userId: admin.user_id,
+        email: admin.email,
+        event: 'ADMIN_BULK_DELETE',
+        origin,
+      })
+
+      sendJson(res, 200, { ok: true, deletedCount })
       return
     }
 
