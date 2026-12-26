@@ -1,4 +1,4 @@
-export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'feedback' | 'community' | 'discuss' | 'progress'
+export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'feedback' | 'community' | 'discuss' | 'progress' | 'profile'
 
 export type DiscussionTopic =
   | 'Ramps & Entrances'
@@ -332,4 +332,29 @@ export interface BadgeDef {
   goal: number
   current: number
   icon: 'award' | 'footprints' | 'shield' | 'sparkles' | 'bookmark' | 'heart'
+}
+
+export interface UserProfile {
+  userId: string
+  name: string
+  email: string
+  role: MemberRole
+  neighbourhood: string
+  bio: string
+  phone: string
+  accessibilityNeeds: string[]
+  sourceVerified: boolean
+  verificationMethod: string
+  createdAt: string
+  lastLoginAt: string | null
+}
+
+export interface UserProfileStats {
+  submittedCount: number
+  pendingCount: number
+  inProgressCount: number
+  resolvedCount: number
+  bookmarksCount: number
+  commentsCount: number
+  discussionsCount: number
 }

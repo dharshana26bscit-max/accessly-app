@@ -11,6 +11,7 @@ import { HomeView } from './components/HomeView'
 import { NavShell } from './components/NavShell'
 import { NotificationsDrawer } from './components/NotificationsDrawer'
 import { PlaceDetailModal } from './components/PlaceDetailModal'
+import { ProfileView } from './components/ProfileView'
 import { ProgressView } from './components/ProgressView'
 import { ReportBarrierModal } from './components/ReportBarrierModal'
 import { ReportTrackerModal } from './components/ReportTracker'
@@ -742,6 +743,23 @@ export function App() {
           onOpenAuth={handleOpenAuth}
           onSignOut={handleSignOut}
           onTrackCode={openTracker}
+        />
+      )}
+
+      {activeTab === 'profile' && (
+        <ProfileView
+          session={session}
+          onOpenAuth={handleOpenAuth}
+          onSessionUpdated={(updated) => {
+            setSession(updated)
+            setState((prev) => ({
+              ...prev,
+              neighbourhood: updated.neighbourhood || prev.neighbourhood,
+            }))
+          }}
+          onTrackCode={openTracker}
+          onOpenReport={() => openHazardReport('damaged_footpath')}
+          onNotify={showToast}
         />
       )}
 

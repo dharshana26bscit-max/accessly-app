@@ -624,3 +624,45 @@ export async function deleteReportComment(
   }
   return { ok: true, commentCount: data.commentCount ?? 0 }
 }
+
+export async function updateMySubmission(
+  id: string,
+  payload: {
+    title: string
+    location: string
+    landmarkNote: string
+    neighbourhood: string
+    severity: SubmissionSeverity
+    description: string
+  },
+): Promise<
+  { ok: true; submission: AccessibilitySubmission } | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    submission?: AccessibilitySubmission
+    error?: string
+  }>(`/submissions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.submission) {
+    return { ok: false, error: data?.error ?? 'Could not update report.' }
+  }
+  return { ok: true, submission: data.submission }
+}
+
+export async function deleteMySubmission(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    error?: string
+  }>(`/submissions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Could not delete report.' }
+  }
+  return { ok: true }
+}

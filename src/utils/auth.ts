@@ -5,6 +5,8 @@ import type {
   AuthSession,
   BackendHealth,
   MemberRole,
+  UserProfile,
+  UserProfileStats,
 } from '../types'
 
 export const DEMO_ACCOUNT = {
@@ -292,6 +294,68 @@ export async function adminDeleteUser(
   if (networkError) return { ok: false, error: OFFLINE_ERROR }
   if (status >= 400 || !data?.ok) {
     return { ok: false, error: data?.error ?? 'Failed to delete user.' }
+  }
+  return { ok: true }
+}
+
+export async function fetchUserProfile(): Promise<
+  | { ok: true; profile: UserProfile; stats: UserProfileStats }
+  | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    profile?: UserProfile
+    stats?: UserProfileStats
+    error?: string
+  }>('/profile', { method: 'GET' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.profile || !data.stats) {
+    return { ok: false, error: data?.error ?? 'Could not load your profile.' }
+  }
+  return { ok: true, profile: data.profile, stats: data.stats }
+}
+
+export async function updateUserProfile(payload: {
+  name: string
+  neighbourhood: string
+  role: MemberRole
+  bio: string
+  phone: string
+  accessibilityNeeds: string[]
+}): Promise<
+  | { ok: true; session: AuthSession; profile: UserProfile }
+  | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    session?: AuthSession
+    profile?: UserProfile
+    error?: string
+  }>('/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.session || !data.profile) {
+    return { ok: false, error: data?.error ?? 'Could not update your profile.' }
+  }
+  return { ok: true, session: data.session, profile: data.profile }
+}
+
+export async function changeUserPassword(payload: {
+  currentPassword: string
+  newPassword: string
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { status, data, networkError } = await apiRequest<{
+    ok: boolean
+    error?: string
+  }>('/profile/password', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Could not update password.' }
   }
   return { ok: true }
 }

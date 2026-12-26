@@ -257,6 +257,19 @@ for (const [col, sql] of migrations) {
   if (!submissionCols.has(col)) db.exec(sql)
 }
 
+// Safe additive migration for user profile fields
+const userCols = new Set(
+  db.prepare('PRAGMA table_info(users)').all().map((c) => c.name),
+)
+const userMigrations = [
+  ['bio', 'ALTER TABLE users ADD COLUMN bio TEXT'],
+  ['phone', 'ALTER TABLE users ADD COLUMN phone TEXT'],
+  ['accessibility_needs', 'ALTER TABLE users ADD COLUMN accessibility_needs TEXT'],
+]
+for (const [col, sql] of userMigrations) {
+  if (!userCols.has(col)) db.exec(sql)
+}
+
 export function generateHex(byteLength = 16) {
   return randomBytes(byteLength).toString('hex')
 }

@@ -13,6 +13,7 @@ import {
   MessagesSquare,
   Shield,
   ShieldCheck,
+  User,
   Users,
   X,
 } from 'lucide-react'
@@ -221,6 +222,15 @@ export function NavShell({
                         )}
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => navigate('profile')}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                    >
+                      <User className="w-4 h-4 text-[var(--accent)]" />
+                      My Profile
+                    </button>
                     {isAdmin && (
                       <button
                         type="button"
@@ -314,23 +324,37 @@ export function NavShell({
 
             <div className="mt-3 pt-3 border-t border-[var(--border)] flex flex-col gap-2">
               {session ? (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface-muted)]">
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold truncate">{session.name}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] truncate">{session.email}</div>
-                  </div>
+                <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onSignOut()
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bad-soft)] text-[var(--bad)] text-[11px] font-bold shrink-0 cursor-pointer"
+                    onClick={() => navigate('profile')}
+                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+                      activeTab === 'profile'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'text-[var(--text)] hover:bg-[var(--surface-muted)]'
+                    }`}
                   >
-                    <LogOut className="w-3.5 h-3.5" />
-                    Sign Out
+                    <User className="w-4 h-4" />
+                    My Profile
                   </button>
-                </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface-muted)]">
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold truncate">{session.name}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">{session.email}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        onSignOut()
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bad-soft)] text-[var(--bad)] text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Sign Out
+                    </button>
+                  </div>
+                </>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   <button

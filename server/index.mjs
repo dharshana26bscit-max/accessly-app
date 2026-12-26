@@ -343,7 +343,7 @@ function setSecurityHeaders(res, reqOrigin) {
     res.setHeader('Access-Control-Allow-Origin', reqOrigin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
     res.setHeader('Vary', 'Origin')
   }
 }
@@ -2430,6 +2430,339 @@ const server = createServer(async (req, res) => {
         .all(activeUser.user_id)
         .map((r) => r.submission_id)
       sendJson(res, 200, { ok: true, submissionIds: ids })
+      return
+    }
+
+    // =====================================================
+    // USER PROFILE & MY SUBMITTED REPORTS MANAGEMENT
+    // =====================================================
+
+    // 45. Get authenticated user's full profile + activity stats
+    if (req.method === 'GET' && pathname === '/api/profile') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in to view your profile.' })
+        return
+      }
+
+      const userRow = db
+        .prepare(
+          `SELECT id, name, email, neighbourhood, role, bio, phone, accessibility_needs,
+                  source_verified, verified_at, auth_source, created_at
+           FROM users WHERE id = ?`,
+        )
+        .get(activeUser.user_id)
+      if (!userRow) {
+        sendJson(res, 404, { ok: false, error: 'Account not found.' })
+        return
+      }
+
+      const submittedCount = db
+        .prepare('SELECT COUNT(*) AS c FROM submissions WHERE user_id = ?')
+        .get(userRow.id).c
+      const pendingCount = db
+        .prepare("SELECT COUNT(*) AS c FROM submissions WHERE user_id = ? AND status = 'pending'")
+        .get(userRow.id).c
+      const inProgressCount = db
+        .prepare("SELECT COUNT(*) AS c FROM submissions WHERE user_id = ? AND status = 'in_progress'")
+        .get(userRow.id).c
+      const resolvedCount = db
+        .prepare("SELECT COUNT(*) AS c FROM submissions WHERE user_id = ? AND status = 'resolved'")
+        .get(userRow.id).c
+      const bookmarksCount = db
+        .prepare('SELECT COUNT(*) AS c FROM report_bookmarks WHERE user_id = ?')
+        .get(userRow.id).c
+      const commentsCount = db
+        .prepare('SELECT COUNT(*) AS c FROM report_comments WHERE user_id = ?')
+        .get(userRow.id).c
+      const discussionsCount = db
+        .prepare('SELECT COUNT(*) AS c FROM discussions WHERE user_id = ?')
+        .get(userRow.id).c
+
+      sendJson(res, 200, {
+        ok: true,
+        profile: {
+          id: userRow.id,
+          name: userRow.name,
+          email: userRow.email,
+          neighbourhood: userRow.neighbourhood,
+          role: userRow.role,
+          bio: userRow.bio ?? '',
+          phone: userRow.phone ?? '',
+          accessibilityNeeds: safeParseTags(userRow.accessibility_needs),
+          sourceVerified: Boolean(userRow.source_verified),
+          verifiedAt: userRow.verified_at ?? null,
+          authSource: userRow.auth_source,
+          createdAt: userRow.created_at,
+        },
+        stats: {
+          submittedCount,
+          pendingCount,
+          inProgressCount,
+          resolvedCount,
+          bookmarksCount,
+          commentsCount,
+          discussionsCount,
+        },
+      })
+      return
+    }
+
+    // 46. Update personal profile information
+    if ((req.method === 'PATCH' || req.method === 'POST') && pathname === '/api/profile') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in to update your profile.' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const name = String(body.name || '').trim()
+      const neighbourhood = String(body.neighbourhood || activeUser.neighbourhood)
+      const requestedRole = String(body.role || activeUser.role)
+      const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 400) : ''
+      const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : ''
+      const accessibilityNeeds = Array.isArray(body.accessibilityNeeds)
+        ? body.accessibilityNeeds
+            .filter((n) => typeof n === 'string' && n.trim().length > 0)
+            .map((n) => n.trim().slice(0, 48))
+            .slice(0, 10)
+        : []
+
+      if (name.length < 2 || name.length > 80) {
+        sendJson(res, 400, { ok: false, error: 'Name must be between 2 and 80 characters.' })
+        return
+      }
+      if (!ALLOWED_AREAS.has(neighbourhood)) {
+        sendJson(res, 400, { ok: false, error: 'Please select a valid neighbourhood.' })
+        return
+      }
+
+      // Administrators keep Administrator role; members can switch between member roles
+      let nextRole = activeUser.role
+      if (activeUser.role !== 'Administrator') {
+        if (!ALLOWED_ROLES.has(requestedRole)) {
+          sendJson(res, 400, { ok: false, error: 'Please select a valid community role.' })
+          return
+        }
+        nextRole = requestedRole
+      }
+
+      db.prepare(
+        `UPDATE users
+         SET name = ?, neighbourhood = ?, role = ?, bio = ?, phone = ?, accessibility_needs = ?
+         WHERE id = ?`,
+      ).run(
+        name,
+        neighbourhood,
+        nextRole,
+        bio || null,
+        phone || null,
+        accessibilityNeeds.length > 0 ? JSON.stringify(accessibilityNeeds) : null,
+        activeUser.user_id,
+      )
+
+      // Keep author_name synced on user's submitted reports
+      db.prepare('UPDATE submissions SET author_name = ? WHERE user_id = ?').run(
+        name,
+        activeUser.user_id,
+      )
+
+      logAuthEvent({
+        userId: activeUser.user_id,
+        email: activeUser.email,
+        event: 'PROFILE_UPDATED',
+        origin,
+      })
+
+      const refreshedSession = lookupActiveSession(req)
+      const userRow = db
+        .prepare(
+          `SELECT id, name, email, neighbourhood, role, bio, phone, accessibility_needs,
+                  source_verified, verified_at, auth_source, created_at
+           FROM users WHERE id = ?`,
+        )
+        .get(activeUser.user_id)
+
+      sendJson(res, 200, {
+        ok: true,
+        session: toPublicSession(refreshedSession),
+        profile: {
+          id: userRow.id,
+          name: userRow.name,
+          email: userRow.email,
+          neighbourhood: userRow.neighbourhood,
+          role: userRow.role,
+          bio: userRow.bio ?? '',
+          phone: userRow.phone ?? '',
+          accessibilityNeeds: safeParseTags(userRow.accessibility_needs),
+          sourceVerified: Boolean(userRow.source_verified),
+          verifiedAt: userRow.verified_at ?? null,
+          authSource: userRow.auth_source,
+          createdAt: userRow.created_at,
+        },
+      })
+      return
+    }
+
+    // 47. Change password for authenticated user
+    if (req.method === 'POST' && pathname === '/api/profile/password') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required.' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const currentPassword = String(body.currentPassword || '')
+      const newPassword = String(body.newPassword || '')
+
+      if (!currentPassword || !newPassword) {
+        sendJson(res, 400, { ok: false, error: 'Enter both your current and new password.' })
+        return
+      }
+      if (!evaluatePasswordBasic(newPassword)) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'New password must be at least 8 characters and mix letters, numbers, or symbols.',
+        })
+        return
+      }
+
+      const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(activeUser.user_id)
+      if (
+        !userRow ||
+        !verifyPassword(currentPassword, userRow.salt_hex, userRow.password_hash, userRow.iterations)
+      ) {
+        logAuthEvent({
+          userId: activeUser.user_id,
+          email: activeUser.email,
+          event: 'PASSWORD_CHANGE_FAILED',
+          origin,
+        })
+        sendJson(res, 400, { ok: false, error: 'Current password is incorrect.' })
+        return
+      }
+
+      const newSalt = generateHex(16)
+      const newHash = hashPassword(newPassword, newSalt, PBKDF2_ITERATIONS)
+      db.prepare('UPDATE users SET password_hash = ?, salt_hex = ?, iterations = ? WHERE id = ?').run(
+        newHash,
+        newSalt,
+        PBKDF2_ITERATIONS,
+        activeUser.user_id,
+      )
+
+      logAuthEvent({
+        userId: activeUser.user_id,
+        email: activeUser.email,
+        event: 'PASSWORD_CHANGED',
+        origin,
+      })
+
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // 48. Owner edit of their own submitted report
+    const mySubEditMatch = pathname.match(/^\/api\/submissions\/([^/]+)$/)
+    if (req.method === 'PATCH' && mySubEditMatch) {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required to edit a report.' })
+        return
+      }
+      const subId = decodeURIComponent(mySubEditMatch[1])
+      const existing = db.prepare('SELECT * FROM submissions WHERE id = ?').get(subId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Report not found.' })
+        return
+      }
+      if (activeUser.role !== 'Administrator' && existing.user_id !== activeUser.user_id) {
+        sendJson(res, 403, { ok: false, error: 'You can only edit your own submitted reports.' })
+        return
+      }
+
+      const body = await readJsonBody(req)
+      const title = String(body.title ?? existing.title).trim()
+      const location = String(body.location ?? existing.location).trim()
+      const landmarkNote =
+        typeof body.landmarkNote === 'string'
+          ? body.landmarkNote.trim().slice(0, 140) || null
+          : existing.landmark_note
+      const neighbourhood = String(body.neighbourhood ?? existing.neighbourhood)
+      const severity = String(body.severity ?? existing.severity)
+      const description = String(body.description ?? existing.description).trim()
+
+      if (title.length < 4 || title.length > 120) {
+        sendJson(res, 400, { ok: false, error: 'Title must be 4–120 characters.' })
+        return
+      }
+      if (location.length < 3 || location.length > 120) {
+        sendJson(res, 400, { ok: false, error: 'Location must be 3–120 characters.' })
+        return
+      }
+      if (description.length < 10 || description.length > 1500) {
+        sendJson(res, 400, { ok: false, error: 'Description must be 10–1500 characters.' })
+        return
+      }
+      if (!ALLOWED_AREAS.has(neighbourhood)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid neighbourhood selected.' })
+        return
+      }
+      if (!ALLOWED_SEVERITIES.has(severity)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid urgency level.' })
+        return
+      }
+
+      const nowIso = new Date().toISOString()
+      db.prepare(
+        `UPDATE submissions
+         SET title = ?, location = ?, landmark_note = ?, neighbourhood = ?, severity = ?, description = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(title, location, landmarkNote, neighbourhood, severity, description, nowIso, subId)
+
+      db.prepare(
+        `INSERT INTO submission_status_history (submission_id, status, note, actor_name, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(
+        subId,
+        existing.status,
+        'Report details updated by submitter.',
+        activeUser.name,
+        nowIso,
+      )
+
+      const updated = db.prepare('SELECT * FROM submissions WHERE id = ?').get(subId)
+      sendJson(res, 200, { ok: true, submission: toSubmissionDto(updated, true, true) })
+      return
+    }
+
+    // 49. Owner delete of their own submitted report
+    const mySubDelMatch = pathname.match(/^\/api\/submissions\/([^/]+)$/)
+    if (req.method === 'DELETE' && mySubDelMatch) {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required to delete a report.' })
+        return
+      }
+      const subId = decodeURIComponent(mySubDelMatch[1])
+      const existing = db.prepare('SELECT id, user_id, reference_code FROM submissions WHERE id = ?').get(subId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Report not found.' })
+        return
+      }
+      if (activeUser.role !== 'Administrator' && existing.user_id !== activeUser.user_id) {
+        sendJson(res, 403, { ok: false, error: 'You can only delete your own submitted reports.' })
+        return
+      }
+
+      db.prepare('DELETE FROM submissions WHERE id = ?').run(subId)
+      logAuthEvent({
+        userId: activeUser.user_id,
+        email: activeUser.email,
+        event: 'USER_REPORT_DELETED',
+        origin,
+      })
+      sendJson(res, 200, { ok: true })
       return
     }
 
