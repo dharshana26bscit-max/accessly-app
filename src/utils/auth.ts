@@ -75,8 +75,10 @@ export async function fetchCurrentSession(): Promise<AuthSession | null> {
     ok: boolean
     session?: AuthSession
   }>('/auth/session', { method: 'GET' })
-  if (networkError || status !== 200 || !data?.ok || !data.session) return null
-  return data.session
+  if (!networkError && status === 200 && data?.ok && data.session) {
+    return data.session
+  }
+  return loadOfflineSession()
 }
 
 export async function requestVerificationCode(
@@ -106,6 +108,163 @@ export async function requestVerificationCode(
   }
 }
 
+const OFFLINE_USERS_KEY = 'accessly_offline_users_v1'
+const OFFLINE_SESSION_KEY = 'accessly_offline_session_v1'
+
+interface OfflineUserRecord {
+  id: string
+  name: string
+  email: string
+  password: string
+  neighbourhood: string
+  role: MemberRole
+  bio: string
+  phone: string
+  accessibilityNeeds: string[]
+  createdAt: string
+}
+
+function getDefaultOfflineUsers(): OfflineUserRecord[] {
+  const now = new Date().toISOString()
+  return [
+    {
+      id: 'offline-demo-user',
+      name: DEMO_ACCOUNT.name,
+      email: DEMO_ACCOUNT.email,
+      password: DEMO_ACCOUNT.password,
+      neighbourhood: DEMO_ACCOUNT.neighbourhood,
+      role: DEMO_ACCOUNT.role,
+      bio: 'Community accessibility advocate testing routes in Maplewood.',
+      phone: '',
+      accessibilityNeeds: ['Step-Free Routes', 'Sensory Friendly'],
+      createdAt: now,
+    },
+    {
+      id: 'offline-demo-admin',
+      name: DEMO_ADMIN_ACCOUNT.name,
+      email: DEMO_ADMIN_ACCOUNT.email,
+      password: DEMO_ADMIN_ACCOUNT.password,
+      neighbourhood: 'Maplewood',
+      role: DEMO_ADMIN_ACCOUNT.role,
+      bio: 'Local accessibility coordinator.',
+      phone: '',
+      accessibilityNeeds: [],
+      createdAt: now,
+    },
+  ]
+}
+
+function loadOfflineUsers(): OfflineUserRecord[] {
+  try {
+    const raw = localStorage.getItem(OFFLINE_USERS_KEY)
+    if (!raw) {
+      const defaults = getDefaultOfflineUsers()
+      localStorage.setItem(OFFLINE_USERS_KEY, JSON.stringify(defaults))
+      return defaults
+    }
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as OfflineUserRecord[]) : getDefaultOfflineUsers()
+  } catch {
+    return getDefaultOfflineUsers()
+  }
+}
+
+function saveOfflineUsers(users: OfflineUserRecord[]): void {
+  try {
+    localStorage.setItem(OFFLINE_USERS_KEY, JSON.stringify(users))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadOfflineSession(): AuthSession | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as AuthSession
+    if (!parsed || typeof parsed.expiresAt !== 'number' || Date.now() > parsed.expiresAt) {
+      localStorage.removeItem(OFFLINE_SESSION_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function saveOfflineSession(session: AuthSession | null): void {
+  try {
+    if (!session) {
+      localStorage.removeItem(OFFLINE_SESSION_KEY)
+    } else {
+      localStorage.setItem(OFFLINE_SESSION_KEY, JSON.stringify(session))
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function buildOfflineSession(user: OfflineUserRecord, rememberMe = true): AuthSession {
+  const now = Date.now()
+  const ttl = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000
+  return {
+    nonce: `offline-${now}`,
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    neighbourhood: user.neighbourhood,
+    sourceOrigin: getCurrentSourceOrigin(),
+    sourceVerified: true,
+    issuedAt: now,
+    expiresAt: now + ttl,
+    rememberMe,
+    backend: 'offline',
+  }
+}
+
+export function registerOfflineAccount(payload: {
+  name: string
+  email: string
+  password: string
+  neighbourhood: string
+  role: MemberRole
+}): { ok: true; session: AuthSession } | { ok: false; error: string } {
+  const email = payload.email.trim().toLowerCase()
+  const users = loadOfflineUsers()
+  if (users.some((u) => u.email.toLowerCase() === email)) {
+    return {
+      ok: false,
+      error: 'An offline account with this email already exists. Switch to Sign In to continue.',
+    }
+  }
+  const newUser: OfflineUserRecord = {
+    id: `offline-${Date.now()}`,
+    name: payload.name.trim(),
+    email,
+    password: payload.password,
+    neighbourhood: payload.neighbourhood || 'Maplewood',
+    role: payload.role || 'Resident',
+    bio: '',
+    phone: '',
+    accessibilityNeeds: [],
+    createdAt: new Date().toISOString(),
+  }
+  saveOfflineUsers([newUser, ...users])
+  const session = buildOfflineSession(newUser, true)
+  saveOfflineSession(session)
+  return { ok: true, session }
+}
+
+export function loginOfflineDemo(kind: 'user' | 'admin' = 'user'): AuthSession {
+  const users = loadOfflineUsers()
+  const targetEmail = kind === 'admin' ? DEMO_ADMIN_ACCOUNT.email : DEMO_ACCOUNT.email
+  const found = users.find((u) => u.email.toLowerCase() === targetEmail) ?? getDefaultOfflineUsers()[kind === 'admin' ? 1 : 0]
+  const session = buildOfflineSession(found, true)
+  saveOfflineSession(session)
+  return session
+}
+
 export async function registerWithBackend(payload: {
   name: string
   email: string
@@ -126,7 +285,9 @@ export async function registerWithBackend(payload: {
     body: JSON.stringify(payload),
   })
 
-  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (networkError) {
+    return registerOfflineAccount(payload)
+  }
   if (status >= 400 || !data?.ok || !data.session) {
     return { ok: false, error: data?.error ?? 'Registration failed. Please try again.' }
   }
@@ -151,7 +312,19 @@ export async function loginWithBackend(
     body: JSON.stringify({ email, password, rememberMe }),
   })
 
-  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (networkError) {
+    const cleanEmail = email.trim().toLowerCase()
+    const user = loadOfflineUsers().find((u) => u.email.toLowerCase() === cleanEmail)
+    if (!user || user.password !== password) {
+      return {
+        ok: false,
+        error: 'Incorrect email or password for local offline account.',
+      }
+    }
+    const session = buildOfflineSession(user, rememberMe)
+    saveOfflineSession(session)
+    return { ok: true, session }
+  }
   if (status >= 400 || !data?.ok || !data.session) {
     return {
       ok: false,
@@ -163,6 +336,7 @@ export async function loginWithBackend(
 }
 
 export async function logoutFromBackend(): Promise<void> {
+  saveOfflineSession(null)
   await apiRequest('/auth/logout', { method: 'POST' })
 }
 
@@ -303,6 +477,39 @@ export async function fetchUserProfile(): Promise<
   | { ok: true; profile: UserProfile; stats: UserProfileStats }
   | { ok: false; error: string }
 > {
+  const offlineSess = loadOfflineSession()
+  if (offlineSess?.backend === 'offline') {
+    const user = loadOfflineUsers().find((u) => u.id === offlineSess.userId)
+    if (user) {
+      return {
+        ok: true,
+        profile: {
+          userId: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          neighbourhood: user.neighbourhood,
+          bio: user.bio,
+          phone: user.phone,
+          accessibilityNeeds: user.accessibilityNeeds,
+          sourceVerified: true,
+          verificationMethod: 'Local Offline Mode',
+          createdAt: user.createdAt,
+          lastLoginAt: new Date(offlineSess.issuedAt).toISOString(),
+        },
+        stats: {
+          submittedCount: 0,
+          pendingCount: 0,
+          inProgressCount: 0,
+          resolvedCount: 0,
+          bookmarksCount: 0,
+          commentsCount: 0,
+          discussionsCount: 0,
+        },
+      }
+    }
+  }
+
   const { status, data, networkError } = await apiRequest<{
     ok: boolean
     profile?: UserProfile
@@ -327,6 +534,45 @@ export async function updateUserProfile(payload: {
   | { ok: true; session: AuthSession; profile: UserProfile }
   | { ok: false; error: string }
 > {
+  const offlineSess = loadOfflineSession()
+  if (offlineSess?.backend === 'offline') {
+    const users = loadOfflineUsers()
+    const idx = users.findIndex((u) => u.id === offlineSess.userId)
+    if (idx !== -1) {
+      const updatedUser: OfflineUserRecord = {
+        ...users[idx],
+        name: payload.name,
+        neighbourhood: payload.neighbourhood,
+        role: users[idx].role === 'Administrator' ? 'Administrator' : payload.role,
+        bio: payload.bio,
+        phone: payload.phone,
+        accessibilityNeeds: payload.accessibilityNeeds,
+      }
+      users[idx] = updatedUser
+      saveOfflineUsers(users)
+      const nextSession = buildOfflineSession(updatedUser, offlineSess.rememberMe)
+      saveOfflineSession(nextSession)
+      return {
+        ok: true,
+        session: nextSession,
+        profile: {
+          userId: updatedUser.id,
+          name: updatedUser.name,
+          email: updatedUser.email,
+          role: updatedUser.role,
+          neighbourhood: updatedUser.neighbourhood,
+          bio: updatedUser.bio,
+          phone: updatedUser.phone,
+          accessibilityNeeds: updatedUser.accessibilityNeeds,
+          sourceVerified: true,
+          verificationMethod: 'Local Offline Mode',
+          createdAt: updatedUser.createdAt,
+          lastLoginAt: new Date(nextSession.issuedAt).toISOString(),
+        },
+      }
+    }
+  }
+
   const { status, data, networkError } = await apiRequest<{
     ok: boolean
     session?: AuthSession
@@ -347,6 +593,20 @@ export async function changeUserPassword(payload: {
   currentPassword: string
   newPassword: string
 }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const offlineSess = loadOfflineSession()
+  if (offlineSess?.backend === 'offline') {
+    const users = loadOfflineUsers()
+    const idx = users.findIndex((u) => u.id === offlineSess.userId)
+    if (idx !== -1) {
+      if (users[idx].password !== payload.currentPassword) {
+        return { ok: false, error: 'Current password is incorrect.' }
+      }
+      users[idx] = { ...users[idx], password: payload.newPassword }
+      saveOfflineUsers(users)
+      return { ok: true }
+    }
+  }
+
   const { status, data, networkError } = await apiRequest<{
     ok: boolean
     error?: string

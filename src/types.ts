@@ -166,7 +166,7 @@ export interface AuthSession {
   issuedAt: number
   expiresAt: number
   rememberMe: boolean
-  backend?: 'sqlite'
+  backend?: 'sqlite' | 'offline'
 }
 
 export interface AuthAuditEvent {

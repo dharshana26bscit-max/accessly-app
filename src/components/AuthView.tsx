@@ -27,7 +27,9 @@ import {
   checkBackendHealth,
   evaluatePasswordStrength,
   getCurrentSourceOrigin,
+  loginOfflineDemo,
   loginWithBackend,
+  registerOfflineAccount,
   registerWithBackend,
   requestVerificationCode,
 } from '../utils/auth'
@@ -183,6 +185,41 @@ export function AuthView({
     }
   }
 
+  const handleCreateOfflineAccount = () => {
+    setError(null)
+    setResendMessage(null)
+
+    if (fullName.trim().length < 2) {
+      setError('Please enter your full name.')
+      return
+    }
+    if (!EMAIL_RE.test(regEmail.trim())) {
+      setError('Please enter a valid email address.')
+      return
+    }
+    if (strength.score < 2) {
+      setError('Choose a stronger password (at least 8 characters with mixed letters and numbers).')
+      return
+    }
+    if (regPassword !== confirmPassword) {
+      setError('Passwords do not match. Please double-check.')
+      return
+    }
+
+    const res = registerOfflineAccount({
+      name: fullName,
+      email: regEmail,
+      password: regPassword,
+      neighbourhood,
+      role,
+    })
+    if (!res.ok) {
+      setError(res.error)
+      return
+    }
+    onAuthenticated(res.session, true)
+  }
+
   const handleStartRegistration = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -205,7 +242,12 @@ export function AuthView({
       return
     }
     if (!acceptedTerms) {
-      setError('Please confirm that you understand how your account is stored in the database.')
+      setError('Please confirm that you understand how your account is stored.')
+      return
+    }
+
+    if (!health) {
+      handleCreateOfflineAccount()
       return
     }
 
@@ -414,18 +456,27 @@ export function AuthView({
                     <Database className="w-3.5 h-3.5 shrink-0" />
                     {health
                       ? `Backend connected · SQLite (${health.usersCount} accounts)`
-                      : 'Backend offline — run npm run dev:full'}
+                      : 'Demo / Offline Mode — works locally without server'}
                   </span>
                   {!health && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void checkBackendHealth().then(setHealth)
-                      }}
-                      className="underline cursor-pointer shrink-0"
-                    >
-                      Retry
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onAuthenticated(loginOfflineDemo('user'), false)}
+                        className="px-2 py-0.5 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold cursor-pointer"
+                      >
+                        Enter Demo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void checkBackendHealth().then(setHealth)
+                        }}
+                        className="underline cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
                   )}
                 </div>
               )}
@@ -800,9 +851,23 @@ export function AuthView({
                     disabled={submitting}
                     className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-extrabold hover:bg-[var(--accent-hover)] disabled:opacity-60 transition-colors cursor-pointer"
                   >
-                    {submitting ? 'Requesting code...' : 'Continue to Verification'}
+                    {submitting
+                      ? 'Requesting code...'
+                      : health
+                        ? 'Continue to Verification'
+                        : 'Create Account (Offline Mode)'}
                     {!submitting && <ArrowRight className="w-4 h-4" />}
                   </button>
+
+                  {health && (
+                    <button
+                      type="button"
+                      onClick={handleCreateOfflineAccount}
+                      className="w-full py-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 text-xs font-bold text-[var(--text-muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
+                    >
+                      Skip verification &amp; create local Demo/Offline account
+                    </button>
+                  )}
                 </form>
               )}
 
