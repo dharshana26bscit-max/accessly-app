@@ -33,6 +33,64 @@ const ALLOWED_ROLES = new Set([
 ])
 const ALL_ADMIN_ASSIGNABLE_ROLES = new Set([...ALLOWED_ROLES, 'Administrator'])
 const ALLOWED_AREAS = new Set(['Maplewood', 'Riverside', 'Oakridge'])
+const ALLOWED_DISCUSSION_TOPICS = new Set([
+  'Ramps & Entrances',
+  'Sidewalks & Paths',
+  'Public Transit',
+  'Sensory & Quiet',
+  'Visual & Braille',
+  'Restrooms & Seating',
+  'Community Events',
+  'Policy & Ideas',
+])
+
+function toDiscussionReplyDto(row) {
+  return {
+    id: row.id,
+    discussionId: row.discussion_id,
+    userId: row.user_id,
+    authorName: row.author_name,
+    authorRole: row.author_role,
+    body: row.body,
+    isOfficial: Boolean(row.is_official),
+    upvotes: row.upvotes,
+    createdAt: row.created_at,
+  }
+}
+
+function toDiscussionDto(row, includeReplies = false) {
+  const replyCount = db
+    .prepare('SELECT COUNT(*) AS c FROM discussion_replies WHERE discussion_id = ?')
+    .get(row.id).c
+  const base = {
+    id: row.id,
+    userId: row.user_id,
+    authorName: row.author_name,
+    authorRole: row.author_role,
+    title: row.title,
+    body: row.body,
+    topic: row.topic,
+    neighbourhood: row.neighbourhood,
+    tags: safeParseTags(row.tags_json),
+    upvotes: row.upvotes,
+    pinned: Boolean(row.pinned),
+    replyCount,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+  if (includeReplies) {
+    const replies = db
+      .prepare(
+        `SELECT * FROM discussion_replies
+         WHERE discussion_id = ?
+         ORDER BY created_at ASC`,
+      )
+      .all(row.id)
+      .map(toDiscussionReplyDto)
+    return { ...base, replies }
+  }
+  return base
+}
 const ALLOWED_SUB_TYPES = new Set(['feedback', 'complaint'])
 const ALLOWED_ISSUE_SUBTYPES = new Set([
   'damaged_footpath',
@@ -1834,6 +1892,284 @@ const server = createServer(async (req, res) => {
       const id = decodeURIComponent(notifDelMatch[1])
       db.prepare('DELETE FROM notifications WHERE id = ?').run(id)
       sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // =====================================================
+    // COMMUNITY DISCUSSIONS & SUGGESTIONS ENDPOINTS
+    // =====================================================
+
+    // 29. List discussions with optional topic, area, search, and sort
+    if (req.method === 'GET' && pathname === '/api/discussions') {
+      const topic = url.searchParams.get('topic')
+      const area = url.searchParams.get('neighbourhood')
+      const sort = url.searchParams.get('sort') || 'active'
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase()
+
+      const clauses = []
+      const params = []
+      if (topic && ALLOWED_DISCUSSION_TOPICS.has(topic)) {
+        clauses.push('topic = ?')
+        params.push(topic)
+      }
+      if (area && ALLOWED_AREAS.has(area)) {
+        clauses.push('neighbourhood = ?')
+        params.push(area)
+      }
+      if (q) {
+        clauses.push(
+          '(LOWER(title) LIKE ? OR LOWER(body) LIKE ? OR LOWER(author_name) LIKE ? OR LOWER(COALESCE(tags_json, \'\')) LIKE ?)',
+        )
+        const pattern = `%${q}%`
+        params.push(pattern, pattern, pattern, pattern)
+      }
+
+      const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+      const orderBy =
+        sort === 'top'
+          ? 'pinned DESC, upvotes DESC, updated_at DESC'
+          : sort === 'newest'
+            ? 'pinned DESC, created_at DESC'
+            : 'pinned DESC, updated_at DESC'
+
+      const rows = db
+        .prepare(`SELECT * FROM discussions ${where} ORDER BY ${orderBy} LIMIT 100`)
+        .all(...params)
+
+      sendJson(res, 200, {
+        ok: true,
+        discussions: rows.map((r) => toDiscussionDto(r, false)),
+      })
+      return
+    }
+
+    // 30. Get single discussion with all replies
+    const discGetMatch = pathname.match(/^\/api\/discussions\/([^/]+)$/)
+    if (req.method === 'GET' && discGetMatch) {
+      const id = decodeURIComponent(discGetMatch[1])
+      const row = db.prepare('SELECT * FROM discussions WHERE id = ?').get(id)
+      if (!row) {
+        sendJson(res, 404, { ok: false, error: 'Discussion not found' })
+        return
+      }
+      sendJson(res, 200, { ok: true, discussion: toDiscussionDto(row, true) })
+      return
+    }
+
+    // 31. Create a new accessibility suggestion discussion
+    if (req.method === 'POST' && pathname === '/api/discussions') {
+      const body = await readJsonBody(req)
+      const activeUser = lookupActiveSession(req)
+
+      const title = String(body.title || '').trim()
+      const text = String(body.body || '').trim()
+      const topic = String(body.topic || 'Policy & Ideas')
+      const neighbourhood = String(body.neighbourhood || 'Maplewood')
+      const tags = Array.isArray(body.tags)
+        ? body.tags
+            .filter((t) => typeof t === 'string' && t.trim().length > 0)
+            .map((t) => t.trim().slice(0, 28))
+            .slice(0, 4)
+        : []
+
+      if (title.length < 6 || title.length > 140) {
+        sendJson(res, 400, { ok: false, error: 'Title must be between 6 and 140 characters.' })
+        return
+      }
+      if (text.length < 15 || text.length > 2000) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Please share a suggestion or question (15–2,000 characters).',
+        })
+        return
+      }
+      if (!ALLOWED_DISCUSSION_TOPICS.has(topic)) {
+        sendJson(res, 400, { ok: false, error: 'Please select a valid discussion topic.' })
+        return
+      }
+      if (!ALLOWED_AREAS.has(neighbourhood)) {
+        sendJson(res, 400, { ok: false, error: 'Please select a valid neighbourhood.' })
+        return
+      }
+
+      const id = `disc-${generateHex(8)}`
+      const nowIso = new Date().toISOString()
+      const authorName = activeUser
+        ? activeUser.name
+        : String(body.authorName || '').trim().slice(0, 60) || 'Community Guest'
+      const authorRole = activeUser ? activeUser.role : 'Resident'
+
+      db.prepare(
+        `INSERT INTO discussions
+          (id, user_id, author_name, author_role, title, body, topic, neighbourhood, tags_json, upvotes, pinned, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`,
+      ).run(
+        id,
+        activeUser ? activeUser.user_id : null,
+        authorName,
+        authorRole,
+        title,
+        text,
+        topic,
+        neighbourhood,
+        tags.length > 0 ? JSON.stringify(tags) : null,
+        nowIso,
+        nowIso,
+      )
+
+      logAuthEvent({
+        userId: activeUser ? activeUser.user_id : null,
+        email: activeUser ? activeUser.email : 'guest@accessly.local',
+        event: 'DISCUSSION_CREATED',
+        origin,
+      })
+
+      const created = db.prepare('SELECT * FROM discussions WHERE id = ?').get(id)
+      sendJson(res, 201, { ok: true, discussion: toDiscussionDto(created, true) })
+      return
+    }
+
+    // 32. Upvote a discussion
+    const discVoteMatch = pathname.match(/^\/api\/discussions\/([^/]+)\/upvote$/)
+    if (req.method === 'POST' && discVoteMatch) {
+      const id = decodeURIComponent(discVoteMatch[1])
+      const existing = db.prepare('SELECT id FROM discussions WHERE id = ?').get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Discussion not found' })
+        return
+      }
+      db.prepare('UPDATE discussions SET upvotes = upvotes + 1 WHERE id = ?').run(id)
+      const updated = db.prepare('SELECT upvotes FROM discussions WHERE id = ?').get(id)
+      sendJson(res, 200, { ok: true, upvotes: updated.upvotes })
+      return
+    }
+
+    // 33. Add reply to a discussion
+    const discReplyMatch = pathname.match(/^\/api\/discussions\/([^/]+)\/replies$/)
+    if (req.method === 'POST' && discReplyMatch) {
+      const discId = decodeURIComponent(discReplyMatch[1])
+      const disc = db.prepare('SELECT id FROM discussions WHERE id = ?').get(discId)
+      if (!disc) {
+        sendJson(res, 404, { ok: false, error: 'Discussion not found' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const activeUser = lookupActiveSession(req)
+      const text = String(body.body || '').trim()
+
+      if (text.length < 3 || text.length > 1200) {
+        sendJson(res, 400, { ok: false, error: 'Reply must be between 3 and 1,200 characters.' })
+        return
+      }
+
+      const replyId = `drep-${generateHex(8)}`
+      const nowIso = new Date().toISOString()
+      const authorName = activeUser
+        ? activeUser.name
+        : String(body.authorName || '').trim().slice(0, 60) || 'Community Guest'
+      const authorRole = activeUser ? activeUser.role : 'Resident'
+      const isOfficial = activeUser && activeUser.role === 'Administrator' ? 1 : 0
+
+      db.prepare(
+        `INSERT INTO discussion_replies
+          (id, discussion_id, user_id, author_name, author_role, body, is_official, upvotes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      ).run(
+        replyId,
+        discId,
+        activeUser ? activeUser.user_id : null,
+        authorName,
+        authorRole,
+        text,
+        isOfficial,
+        nowIso,
+      )
+      db.prepare('UPDATE discussions SET updated_at = ? WHERE id = ?').run(nowIso, discId)
+
+      const updated = db.prepare('SELECT * FROM discussions WHERE id = ?').get(discId)
+      sendJson(res, 201, { ok: true, discussion: toDiscussionDto(updated, true) })
+      return
+    }
+
+    // 34. Upvote a discussion reply
+    const replyVoteMatch = pathname.match(/^\/api\/discussion-replies\/([^/]+)\/upvote$/)
+    if (req.method === 'POST' && replyVoteMatch) {
+      const id = decodeURIComponent(replyVoteMatch[1])
+      const existing = db.prepare('SELECT id FROM discussion_replies WHERE id = ?').get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Reply not found' })
+        return
+      }
+      db.prepare('UPDATE discussion_replies SET upvotes = upvotes + 1 WHERE id = ?').run(id)
+      const updated = db.prepare('SELECT upvotes FROM discussion_replies WHERE id = ?').get(id)
+      sendJson(res, 200, { ok: true, upvotes: updated.upvotes })
+      return
+    }
+
+    // 35. Admin toggle pin on a discussion
+    const discPinMatch = pathname.match(/^\/api\/admin\/discussions\/([^/]+)\/pin$/)
+    if (req.method === 'POST' && discPinMatch) {
+      const admin = requireAdmin(req, res)
+      if (!admin) return
+      const id = decodeURIComponent(discPinMatch[1])
+      const existing = db.prepare('SELECT id, pinned FROM discussions WHERE id = ?').get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Discussion not found' })
+        return
+      }
+      const nextPinned = existing.pinned ? 0 : 1
+      db.prepare('UPDATE discussions SET pinned = ? WHERE id = ?').run(nextPinned, id)
+      const updated = db.prepare('SELECT * FROM discussions WHERE id = ?').get(id)
+      sendJson(res, 200, { ok: true, discussion: toDiscussionDto(updated, true) })
+      return
+    }
+
+    // 36. Delete discussion (author or administrator)
+    const discDelMatch = pathname.match(/^\/api\/discussions\/([^/]+)$/)
+    if (req.method === 'DELETE' && discDelMatch) {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required to delete a discussion.' })
+        return
+      }
+      const id = decodeURIComponent(discDelMatch[1])
+      const existing = db.prepare('SELECT id, user_id FROM discussions WHERE id = ?').get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Discussion not found' })
+        return
+      }
+      if (activeUser.role !== 'Administrator' && existing.user_id !== activeUser.user_id) {
+        sendJson(res, 403, { ok: false, error: 'You can only delete your own discussions.' })
+        return
+      }
+      db.prepare('DELETE FROM discussions WHERE id = ?').run(id)
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // 37. Delete discussion reply (author or administrator)
+    const replyDelMatch = pathname.match(/^\/api\/discussion-replies\/([^/]+)$/)
+    if (req.method === 'DELETE' && replyDelMatch) {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required to delete a reply.' })
+        return
+      }
+      const id = decodeURIComponent(replyDelMatch[1])
+      const existing = db
+        .prepare('SELECT id, discussion_id, user_id FROM discussion_replies WHERE id = ?')
+        .get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Reply not found' })
+        return
+      }
+      if (activeUser.role !== 'Administrator' && existing.user_id !== activeUser.user_id) {
+        sendJson(res, 403, { ok: false, error: 'You can only delete your own replies.' })
+        return
+      }
+      db.prepare('DELETE FROM discussion_replies WHERE id = ?').run(id)
+      const updated = db.prepare('SELECT * FROM discussions WHERE id = ?').get(existing.discussion_id)
+      sendJson(res, 200, { ok: true, discussion: updated ? toDiscussionDto(updated, true) : null })
       return
     }
 

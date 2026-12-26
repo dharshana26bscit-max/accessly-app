@@ -170,6 +170,35 @@ db.exec(`
     FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS discussions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    author_name TEXT NOT NULL,
+    author_role TEXT NOT NULL DEFAULT 'Resident',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    neighbourhood TEXT NOT NULL,
+    tags_json TEXT,
+    upvotes INTEGER NOT NULL DEFAULT 1,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS discussion_replies (
+    id TEXT PRIMARY KEY,
+    discussion_id TEXT NOT NULL,
+    user_id TEXT,
+    author_name TEXT NOT NULL,
+    author_role TEXT NOT NULL DEFAULT 'Resident',
+    body TEXT NOT NULL,
+    is_official INTEGER NOT NULL DEFAULT 0,
+    upvotes INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (discussion_id) REFERENCES discussions(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
@@ -182,6 +211,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_notifications_code ON notifications(reference_code);
   CREATE INDEX IF NOT EXISTS idx_access_audits_created ON accessibility_audits(created_at);
+  CREATE INDEX IF NOT EXISTS idx_discussions_topic ON discussions(topic);
+  CREATE INDEX IF NOT EXISTS idx_discussions_area ON discussions(neighbourhood);
+  CREATE INDEX IF NOT EXISTS idx_disc_replies_disc ON discussion_replies(discussion_id);
 `)
 
 // Safe additive migration for existing SQLite databases created before prompt 7
@@ -506,6 +538,141 @@ if (notifCount === 0) {
       sub4.updated_at,
     )
   }
+}
+
+// Seed initial community discussions for sharing accessibility suggestions
+const discCount = db.prepare('SELECT COUNT(*) AS c FROM discussions').get().c
+if (discCount === 0) {
+  const nowMs = Date.now()
+  const insDisc = db.prepare(
+    `INSERT INTO discussions
+      (id, user_id, author_name, author_role, title, body, topic, neighbourhood, tags_json, upvotes, pinned, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+  const insReply = db.prepare(
+    `INSERT INTO discussion_replies
+      (id, discussion_id, user_id, author_name, author_role, body, is_official, upvotes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+
+  insDisc.run(
+    'disc-seed-1',
+    DEMO_ADMIN.id,
+    DEMO_ADMIN.name,
+    'Administrator',
+    'Which local crossings need audible pedestrian signals first?',
+    'We are compiling community input for next quarter’s accessibility grant proposal. Share the intersections where audible chimes, longer crossing timers, or tactile curb plates would make the biggest daily difference for your route.',
+    'Visual & Braille',
+    'Maplewood',
+    JSON.stringify(['Crosswalks', 'Audio cues', 'Priority']),
+    38,
+    1,
+    new Date(nowMs - 1000 * 60 * 60 * 48).toISOString(),
+    new Date(nowMs - 1000 * 60 * 60 * 3).toISOString(),
+  )
+  insReply.run(
+    'drep-seed-1',
+    'disc-seed-1',
+    DEMO_USER.id,
+    DEMO_USER.name,
+    'Accessibility Advocate',
+    'Cedar Ave & 2nd St outside the library is my #1 pick. The walk phase only lasts 14 seconds right now and there is no beep when crossing.',
+    0,
+    19,
+    new Date(nowMs - 1000 * 60 * 60 * 26).toISOString(),
+  )
+  insReply.run(
+    'drep-seed-2',
+    'disc-seed-1',
+    null,
+    'Hannah C.',
+    'Caregiver',
+    'Seconding Cedar & 2nd, plus adding Birch Terrace near Oakridge Clinic — mornings are very busy with medical drop-offs.',
+    0,
+    12,
+    new Date(nowMs - 1000 * 60 * 60 * 14).toISOString(),
+  )
+  insReply.run(
+    'drep-seed-3',
+    'disc-seed-1',
+    DEMO_ADMIN.id,
+    DEMO_ADMIN.name,
+    'Administrator',
+    'Both Cedar Ave & 2nd St and Birch Terrace are now shortlisted in the draft proposal. Keep suggestions coming through the end of the month!',
+    1,
+    15,
+    new Date(nowMs - 1000 * 60 * 60 * 3).toISOString(),
+  )
+
+  insDisc.run(
+    'disc-seed-2',
+    DEMO_USER.id,
+    DEMO_USER.name,
+    'Accessibility Advocate',
+    'Best quiet hours and sensory-friendly cafes around town?',
+    'Trying to build a community list of welcoming spots with lower background music, natural lighting, and calm seating corners for studying or meeting friends. What local venues have surprised you in a good way?',
+    'Sensory & Quiet',
+    'Riverside',
+    JSON.stringify(['Quiet zone', 'Low glare', 'Cafes']),
+    27,
+    0,
+    new Date(nowMs - 1000 * 60 * 60 * 36).toISOString(),
+    new Date(nowMs - 1000 * 60 * 60 * 9).toISOString(),
+  )
+  insReply.run(
+    'drep-seed-4',
+    'disc-seed-2',
+    null,
+    'Tomasz W.',
+    'Resident',
+    'Harvest Fresh Co-op keeps music off and overhead LEDs dimmed every Tuesday 9–11 AM. The back alcove at Maplewood Civic Library is also fantastic.',
+    0,
+    11,
+    new Date(nowMs - 1000 * 60 * 60 * 9).toISOString(),
+  )
+
+  insDisc.run(
+    'disc-seed-3',
+    null,
+    'Priya S.',
+    'Local Venue',
+    'Tips for small shops adding an affordable threshold ramp?',
+    'We upgraded our front entry last month and a few neighbouring shopkeepers asked about suppliers, slope ratios, and portable vs. permanent ramps that stay flush on older sidewalks. Happy to share measurements!',
+    'Ramps & Entrances',
+    'Maplewood',
+    JSON.stringify(['Small business', 'Ramps', 'How-to']),
+    23,
+    0,
+    new Date(nowMs - 1000 * 60 * 60 * 20).toISOString(),
+    new Date(nowMs - 1000 * 60 * 60 * 6).toISOString(),
+  )
+  insReply.run(
+    'drep-seed-5',
+    'disc-seed-3',
+    null,
+    'Jonas L.',
+    'Resident',
+    'Aiming for a 1:12 slope or gentler with non-slip brushed aluminum and a subtle bright edge strip makes a huge difference in wet weather.',
+    0,
+    9,
+    new Date(nowMs - 1000 * 60 * 60 * 6).toISOString(),
+  )
+
+  insDisc.run(
+    'disc-seed-4',
+    null,
+    'Nadia B.',
+    'Resident',
+    'Could we add shaded rest benches every 100 m along Canal Road?',
+    'The flat riverside path is great for wheelchairs and walkers, but between the station hub and the grocery co-op there is a long sunny stretch with no sturdy seating or armrests.',
+    'Restrooms & Seating',
+    'Riverside',
+    JSON.stringify(['Seating', 'Shade', 'Walking route']),
+    16,
+    0,
+    new Date(nowMs - 1000 * 60 * 60 * 11).toISOString(),
+    new Date(nowMs - 1000 * 60 * 60 * 11).toISOString(),
+  )
 }
 
 cleanupExpiredRows()

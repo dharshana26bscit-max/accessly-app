@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   MessageSquarePlus,
+  MessagesSquare,
   Shield,
   ShieldCheck,
   Users,
@@ -41,6 +42,7 @@ const BASE_NAV_ITEMS: { id: TabId; label: string; shortLabel: string; icon: type
   { id: 'audit', label: 'Check-In', shortLabel: 'Check-In', icon: ClipboardCheck },
   { id: 'feedback', label: 'Feedback', shortLabel: 'Feedback', icon: MessageSquarePlus },
   { id: 'community', label: 'Reports', shortLabel: 'Reports', icon: Users },
+  { id: 'discuss', label: 'Discuss', shortLabel: 'Discuss', icon: MessagesSquare },
   { id: 'progress', label: 'Progress', shortLabel: 'Saved', icon: Award },
 ]
 
@@ -108,7 +110,7 @@ export function NavShell({
           {/* Desktop Navigation Pills */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 p-1 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)]"
+            className="hidden md:flex items-center gap-0.5 p-1 rounded-2xl bg-[var(--surface-muted)] border border-[var(--border)] overflow-x-auto no-scrollbar max-w-full"
           >
             {navItems.map(({ id, label, icon: Icon }) => {
               const active = activeTab === id
@@ -118,13 +120,13 @@ export function NavShell({
                   type="button"
                   onClick={() => navigate(id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs lg:text-sm font-bold transition-all cursor-pointer ${
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                     active
                       ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
                       : 'text-[var(--text-muted)] hover:text-[var(--text)]'
                   }`}
                 >
-                  <Icon className="w-4 h-4" strokeWidth={active ? 2.4 : 2} aria-hidden="true" />
+                  <Icon className="w-3.5 h-3.5" strokeWidth={active ? 2.4 : 2} aria-hidden="true" />
                   <span>{label}</span>
                   {id === 'community' && barrierCount > 0 && (
                     <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold bg-[var(--bad-soft)] text-[var(--bad)]">
@@ -411,16 +413,16 @@ export function NavShell({
             ? [
                 ADMIN_NAV_ITEM,
                 BASE_NAV_ITEMS[0],
-                BASE_NAV_ITEMS[1],
-                BASE_NAV_ITEMS[3],
+                BASE_NAV_ITEMS[4],
                 BASE_NAV_ITEMS[5],
+                BASE_NAV_ITEMS[6],
               ]
             : [
                 BASE_NAV_ITEMS[0],
                 BASE_NAV_ITEMS[1],
-                BASE_NAV_ITEMS[2],
-                BASE_NAV_ITEMS[3],
+                BASE_NAV_ITEMS[4],
                 BASE_NAV_ITEMS[5],
+                BASE_NAV_ITEMS[6],
               ]
           ).map(({ id, shortLabel, icon: Icon }) => {
             const active = activeTab === id

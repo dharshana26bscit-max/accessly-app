@@ -12,6 +12,7 @@ import {
   Construction,
   Contrast,
   MapPin,
+  MessagesSquare,
   Moon,
   ShieldCheck,
   Sparkles,
@@ -45,6 +46,7 @@ interface HomeViewProps {
   onToggleSave: (placeId: string) => void
   onStartAudit: () => void
   onOpenCommunity: (layout?: 'list' | 'map') => void
+  onOpenDiscussions: () => void
   onOpenFeedback: (type?: 'feedback' | 'complaint') => void
   onOpenProgress: () => void
   onOpenReport: (subtype?: IssueSubtype) => void
@@ -79,6 +81,7 @@ export function HomeView({
   onToggleSave,
   onStartAudit,
   onOpenCommunity,
+  onOpenDiscussions,
   onOpenFeedback,
   onOpenProgress,
   onOpenReport,
@@ -726,6 +729,34 @@ export function HomeView({
             </button>
           </div>
         </div>
+      </section>
+
+      {/* COMMUNITY DISCUSSIONS CALLOUT */}
+      <section aria-label="Community discussions" className="app-card rounded-[1.75rem] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[var(--accent)]/30">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+            <MessagesSquare className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+              Community Discussion
+            </div>
+            <h2 className="text-base sm:text-lg font-extrabold tracking-tight leading-snug mt-0.5">
+              Share accessibility suggestions & local tips
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
+              Join neighbours discussing crosswalk upgrades, quiet hours, ramp ideas, and more.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenDiscussions}
+          className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[var(--accent)] text-[var(--accent-ink)] text-xs sm:text-sm font-extrabold hover:bg-[var(--accent-hover)] transition-colors shrink-0 cursor-pointer"
+        >
+          Join Discussions
+          <ArrowRight className="w-4 h-4" />
+        </button>
       </section>
     </div>
   )

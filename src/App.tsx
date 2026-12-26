@@ -4,6 +4,7 @@ import { AdminDashboardView } from './components/AdminDashboardView'
 import { AuditView } from './components/AuditView'
 import { AuthView } from './components/AuthView'
 import { CommunityView } from './components/CommunityView'
+import { DiscussionsView } from './components/DiscussionsView'
 import { ExploreView } from './components/ExploreView'
 import { FeedbackView } from './components/FeedbackView'
 import { HomeView } from './components/HomeView'
@@ -573,6 +574,10 @@ export function App() {
             setActiveTab('community')
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}
+          onOpenDiscussions={() => {
+            setActiveTab('discuss')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
           onOpenFeedback={(t = 'feedback') => {
             setFeedbackType(t)
             setFeedbackKey((k) => k + 1)
@@ -645,6 +650,14 @@ export function App() {
             if (state.places.some((p) => p.id === id)) setOpenPlaceId(id)
           }}
           onTrackCode={openTracker}
+          onNotify={showToast}
+        />
+      )}
+
+      {activeTab === 'discuss' && (
+        <DiscussionsView
+          session={session}
+          defaultNeighbourhood={state.neighbourhood}
           onNotify={showToast}
         />
       )}

@@ -1,4 +1,44 @@
-export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'feedback' | 'community' | 'progress'
+export type TabId = 'home' | 'admin' | 'explore' | 'audit' | 'feedback' | 'community' | 'discuss' | 'progress'
+
+export type DiscussionTopic =
+  | 'Ramps & Entrances'
+  | 'Sidewalks & Paths'
+  | 'Public Transit'
+  | 'Sensory & Quiet'
+  | 'Visual & Braille'
+  | 'Restrooms & Seating'
+  | 'Community Events'
+  | 'Policy & Ideas'
+
+export interface DiscussionReply {
+  id: string
+  discussionId: string
+  userId: string | null
+  authorName: string
+  authorRole: MemberRole
+  body: string
+  isOfficial: boolean
+  upvotes: number
+  createdAt: string
+}
+
+export interface DiscussionThread {
+  id: string
+  userId: string | null
+  authorName: string
+  authorRole: MemberRole
+  title: string
+  body: string
+  topic: DiscussionTopic
+  neighbourhood: string
+  tags: string[]
+  upvotes: number
+  pinned: boolean
+  replyCount: number
+  replies?: DiscussionReply[]
+  createdAt: string
+  updatedAt: string
+}
 
 export type SubmissionType = 'feedback' | 'complaint'
 export type IssueSubtype =
