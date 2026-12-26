@@ -29,7 +29,7 @@ jobs:
       - name: Install dependencies and build web app
         run: |
           npm install
-          npm install --no-save @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
+          npm install @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
           npm run build
 
       - name: Add and sync Capacitor Android project
@@ -39,7 +39,9 @@ jobs:
 
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
