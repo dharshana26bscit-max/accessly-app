@@ -9,6 +9,7 @@ import type {
   SubmissionStatus,
   SubmissionType,
 } from '../types'
+import { API_BASE } from './auth'
 
 const OFFLINE_ERROR =
   'Cannot reach the Accessly backend server. Run "npm run dev:full" (or "npm run server") to connect to SQLite.'
@@ -124,7 +125,7 @@ async function request<T>(
   options: RequestInit = {},
 ): Promise<{ status: number; data: T | null; networkError: boolean }> {
   try {
-    const res = await fetch(`/api${path}`, {
+    const res = await fetch(`${API_BASE}${path}`, {
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',

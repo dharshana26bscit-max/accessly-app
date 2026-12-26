@@ -1,4 +1,5 @@
 import type { AccessibilitySubmission } from '../types'
+import { API_BASE } from './auth'
 
 const GUEST_BOOKMARKS_KEY = 'accessly_guest_report_bookmarks_v1'
 
@@ -26,7 +27,7 @@ export async function fetchUserBookmarks(): Promise<{
   submissions: AccessibilitySubmission[]
 } | null> {
   try {
-    const res = await fetch('/api/bookmarks', { credentials: 'include' })
+    const res = await fetch(`${API_BASE}/bookmarks`, { credentials: 'include' })
     if (!res.ok) return null
     const data = (await res.json()) as {
       ok: boolean
@@ -47,7 +48,7 @@ export async function toggleBookmarkOnServer(
   submissionId: string,
 ): Promise<{ bookmarked: boolean; submissionIds: string[] } | null> {
   try {
-    const res = await fetch('/api/bookmarks/toggle', {
+    const res = await fetch(`${API_BASE}/bookmarks/toggle`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },

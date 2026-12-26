@@ -408,7 +408,10 @@ function setSecurityHeaders(res, reqOrigin) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()')
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none')
-  if (reqOrigin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(reqOrigin)) {
+  if (
+    reqOrigin &&
+    (/^(https?|capacitor|ionic):\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(reqOrigin))
+  ) {
     res.setHeader('Access-Control-Allow-Origin', reqOrigin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')

@@ -25,7 +25,8 @@ export const DEMO_ADMIN_ACCOUNT = {
   role: 'Administrator' as MemberRole,
 }
 
-const API_BASE = '/api'
+export const API_BASE =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') || '/api'
 const OFFLINE_ERROR =
   'Cannot reach the Accessly backend server. Run "npm run dev:full" (or "npm run server") to connect to SQLite.'
 
