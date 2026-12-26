@@ -406,6 +406,8 @@ function setSecurityHeaders(res, reqOrigin) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()')
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none')
   if (reqOrigin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(reqOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', reqOrigin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
@@ -413,6 +415,49 @@ function setSecurityHeaders(res, reqOrigin) {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
     res.setHeader('Vary', 'Origin')
   }
+}
+
+const ALLOWED_PLACE_CATEGORIES = new Set([
+  'Library',
+  'Cafe',
+  'Park',
+  'Transit',
+  'Grocery',
+  'Clinic',
+  'Community',
+  'Restaurant',
+  'Other',
+])
+
+const authRateBuckets = new Map()
+function checkAuthRateLimit(req, res, bucketName, maxRequests = 25, windowMs = 60_000) {
+  const ip = req.socket?.remoteAddress || 'unknown'
+  const key = `${bucketName}:${ip}`
+  const now = Date.now()
+  const cutoff = now - windowMs
+  const timestamps = (authRateBuckets.get(key) || []).filter((t) => t > cutoff)
+  if (timestamps.length >= maxRequests) {
+    const retrySec = Math.max(1, Math.ceil((timestamps[0] + windowMs - now) / 1000))
+    sendJson(
+      res,
+      429,
+      { ok: false, error: `Too many requests. Please wait ${retrySec}s and try again.` },
+      { 'Retry-After': String(retrySec) },
+    )
+    return false
+  }
+  timestamps.push(now)
+  authRateBuckets.set(key, timestamps)
+  if (authRateBuckets.size > 500) {
+    for (const [k, list] of authRateBuckets.entries()) {
+      if (list.every((t) => t <= cutoff)) authRateBuckets.delete(k)
+    }
+  }
+  return true
+}
+
+function isValidSafeId(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{3,64}$/.test(id)
 }
 
 function sendJson(res, status, payload, extraHeaders = {}) {
@@ -474,7 +519,12 @@ function readJsonBody(req) {
         return
       }
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(new Error('INVALID_JSON_OBJECT'))
+          return
+        }
+        resolve(parsed)
       } catch {
         reject(new Error('INVALID_JSON'))
       }
@@ -608,6 +658,7 @@ const server = createServer(async (req, res) => {
 
     // 3. Request 6-digit source verification code (stored in SQLite)
     if (req.method === 'POST' && pathname === '/api/auth/request-code') {
+      if (!checkAuthRateLimit(req, res, 'request-code', 15, 60_000)) return
       const body = await readJsonBody(req)
       const email = String(body.email || '').trim().toLowerCase()
 
@@ -651,6 +702,7 @@ const server = createServer(async (req, res) => {
 
     // 4. Register new user + verify OTP + create SQLite session
     if (req.method === 'POST' && pathname === '/api/auth/register') {
+      if (!checkAuthRateLimit(req, res, 'register', 15, 60_000)) return
       const body = await readJsonBody(req)
       const name = String(body.name || '').trim()
       const email = String(body.email || '').trim().toLowerCase()
@@ -773,6 +825,7 @@ const server = createServer(async (req, res) => {
 
     // 5. Login with PBKDF2 + timing-safe compare + DB lockout
     if (req.method === 'POST' && pathname === '/api/auth/login') {
+      if (!checkAuthRateLimit(req, res, 'login', 25, 60_000)) return
       const body = await readJsonBody(req)
       const email = String(body.email || '').trim().toLowerCase()
       const password = String(body.password || '')
@@ -1882,10 +1935,30 @@ const server = createServer(async (req, res) => {
       return
     }
 
-    // 24. Delete a check-in audit from SQLite
+    // 24. Delete a check-in audit from SQLite (owner or admin)
     const auditDelMatch = pathname.match(/^\/api\/audits\/([^/]+)$/)
     if (req.method === 'DELETE' && auditDelMatch) {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required to delete a check-in audit.' })
+        return
+      }
       const targetId = decodeURIComponent(auditDelMatch[1])
+      const existing = db
+        .prepare('SELECT id, user_id FROM accessibility_audits WHERE id = ?')
+        .get(targetId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Check-in audit not found.' })
+        return
+      }
+      if (
+        activeUser.role !== 'Administrator' &&
+        existing.user_id &&
+        existing.user_id !== activeUser.user_id
+      ) {
+        sendJson(res, 403, { ok: false, error: 'You can only delete your own check-in audits.' })
+        return
+      }
       db.prepare('DELETE FROM accessibility_audits WHERE id = ?').run(targetId)
       sendJson(res, 200, { ok: true })
       return
@@ -1946,6 +2019,22 @@ const server = createServer(async (req, res) => {
     const notifReadMatch = pathname.match(/^\/api\/notifications\/([^/]+)\/read$/)
     if (req.method === 'POST' && notifReadMatch) {
       const id = decodeURIComponent(notifReadMatch[1])
+      const existing = db.prepare('SELECT id, user_id FROM notifications WHERE id = ?').get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Notification not found.' })
+        return
+      }
+      if (existing.user_id) {
+        const activeUser = lookupActiveSession(req)
+        if (!activeUser) {
+          sendJson(res, 401, { ok: false, error: 'Authentication required.' })
+          return
+        }
+        if (activeUser.role !== 'Administrator' && existing.user_id !== activeUser.user_id) {
+          sendJson(res, 403, { ok: false, error: 'Access denied for this notification.' })
+          return
+        }
+      }
       db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ?').run(id)
       sendJson(res, 200, { ok: true })
       return
@@ -1982,6 +2071,22 @@ const server = createServer(async (req, res) => {
     const notifDelMatch = pathname.match(/^\/api\/notifications\/([^/]+)$/)
     if (req.method === 'DELETE' && notifDelMatch) {
       const id = decodeURIComponent(notifDelMatch[1])
+      const existing = db.prepare('SELECT id, user_id FROM notifications WHERE id = ?').get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Notification not found.' })
+        return
+      }
+      if (existing.user_id) {
+        const activeUser = lookupActiveSession(req)
+        if (!activeUser) {
+          sendJson(res, 401, { ok: false, error: 'Authentication required.' })
+          return
+        }
+        if (activeUser.role !== 'Administrator' && existing.user_id !== activeUser.user_id) {
+          sendJson(res, 403, { ok: false, error: 'Access denied for this notification.' })
+          return
+        }
+      }
       db.prepare('DELETE FROM notifications WHERE id = ?').run(id)
       sendJson(res, 200, { ok: true })
       return
@@ -2673,6 +2778,7 @@ const server = createServer(async (req, res) => {
 
     // 47. Change password for authenticated user
     if (req.method === 'POST' && pathname === '/api/profile/password') {
+      if (!checkAuthRateLimit(req, res, 'password-change', 15, 60_000)) return
       const activeUser = lookupActiveSession(req)
       if (!activeUser) {
         sendJson(res, 401, { ok: false, error: 'Sign in required.' })
@@ -2869,24 +2975,38 @@ const server = createServer(async (req, res) => {
       const body = await readJsonBody(req)
       const name = String(body.name || '').trim()
       const address = String(body.address || '').trim()
-      const category = String(body.category || 'Community').trim()
-      const neighbourhood = String(body.neighbourhood || 'Maplewood').trim()
-      const score = Math.max(0, Math.min(100, Number(body.score) || 75))
+      const rawCategory = String(body.category || 'Community').trim()
+      const category = ALLOWED_PLACE_CATEGORIES.has(rawCategory) ? rawCategory : 'Community'
+      const neighbourhood = String(body.neighbourhood || 'Maplewood').trim().slice(0, 60)
+      const score = Math.max(0, Math.min(100, Math.round(Number(body.score) || 75)))
       const features = Array.isArray(body.features)
-        ? body.features.filter((f) => typeof f === 'string')
+        ? body.features.filter((f) => typeof f === 'string').slice(0, 12)
         : ['stepFree']
       const highlights = Array.isArray(body.highlights)
-        ? body.highlights.filter((h) => typeof h === 'string')
+        ? body.highlights.filter((h) => typeof h === 'string').slice(0, 8)
         : ['Community submitted']
-      const mapX = Number(body.mapX) || 50
-      const mapY = Number(body.mapY) || 50
+      const mapX = Math.max(5, Math.min(95, Number(body.mapX) || 50))
+      const mapY = Math.max(5, Math.min(95, Number(body.mapY) || 50))
 
-      if (name.length < 2 || address.length < 2) {
-        sendJson(res, 400, { ok: false, error: 'Place name and address are required.' })
+      if (name.length < 2 || name.length > 100 || address.length < 2 || address.length > 160) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Valid place name (2-100 chars) and address (2-160 chars) are required.',
+        })
         return
       }
 
-      const id = String(body.id || '').trim() || `pl-${generateHex(6)}`
+      const requestedId = String(body.id || '').trim()
+      if (requestedId && !isValidSafeId(requestedId)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid place identifier format.' })
+        return
+      }
+      const id = requestedId || `pl-${generateHex(6)}`
+      const dup = db.prepare('SELECT id FROM places WHERE id = ?').get(id)
+      if (dup) {
+        sendJson(res, 409, { ok: false, error: 'A place with this identifier already exists.' })
+        return
+      }
       const nowIso = new Date().toISOString()
 
       db.prepare(
@@ -3148,6 +3268,18 @@ const server = createServer(async (req, res) => {
       }
       const body = await readJsonBody(req)
       if (typeof body.resolved === 'boolean') {
+        if (!activeUser) {
+          sendJson(res, 401, { ok: false, error: 'Sign in required to change barrier resolution status.' })
+          return
+        }
+        if (
+          activeUser.role !== 'Administrator' &&
+          existing.user_id &&
+          existing.user_id !== activeUser.user_id
+        ) {
+          sendJson(res, 403, { ok: false, error: 'Only the submitter or an administrator can resolve/reopen this update.' })
+          return
+        }
         db.prepare('UPDATE community_updates SET resolved = ? WHERE id = ?').run(
           body.resolved ? 1 : 0,
           updateId,
@@ -3254,8 +3386,12 @@ const server = createServer(async (req, res) => {
       sendJson(res, 413, { ok: false, error: 'Request body too large' })
       return
     }
-    if (err instanceof Error && err.message === 'INVALID_JSON') {
-      sendJson(res, 400, { ok: false, error: 'Malformed JSON body' })
+    if (err instanceof Error && (err.message === 'INVALID_JSON' || err.message === 'INVALID_JSON_OBJECT')) {
+      sendJson(res, 400, { ok: false, error: 'Request body must be a valid JSON object' })
+      return
+    }
+    if (err instanceof Error && /UNIQUE constraint failed|SQLITE_CONSTRAINT/i.test(err.message)) {
+      sendJson(res, 409, { ok: false, error: 'Conflict: duplicate or invalid reference' })
       return
     }
     console.error('[Accessly API Error]', err)

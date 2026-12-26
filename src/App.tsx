@@ -566,21 +566,39 @@ export function App() {
   }
 
   const handleResolveBarrier = (updateId: string) => {
-    setState((prev) => ({
-      ...prev,
-      updates: prev.updates.map((u) => (u.id === updateId ? { ...u, resolved: true } : u)),
-    }))
-    void updateCommunityUpdateInDb(updateId, { resolved: true })
-    showToast('Marked as resolved. Thanks for updating neighbours!')
+    if (!session) {
+      showToast('Sign in to update barrier resolution status')
+      return
+    }
+    void updateCommunityUpdateInDb(updateId, { resolved: true }).then((updated) => {
+      if (!updated) {
+        showToast('Only the submitter or an administrator can resolve this update')
+        return
+      }
+      setState((prev) => ({
+        ...prev,
+        updates: prev.updates.map((u) => (u.id === updateId ? updated : u)),
+      }))
+      showToast('Marked as resolved. Thanks for updating neighbours!')
+    })
   }
 
   const handleReopenBarrier = (updateId: string) => {
-    setState((prev) => ({
-      ...prev,
-      updates: prev.updates.map((u) => (u.id === updateId ? { ...u, resolved: false } : u)),
-    }))
-    void updateCommunityUpdateInDb(updateId, { resolved: false })
-    showToast('Barrier reopened for review')
+    if (!session) {
+      showToast('Sign in to reopen barrier status')
+      return
+    }
+    void updateCommunityUpdateInDb(updateId, { resolved: false }).then((updated) => {
+      if (!updated) {
+        showToast('Only the submitter or an administrator can reopen this update')
+        return
+      }
+      setState((prev) => ({
+        ...prev,
+        updates: prev.updates.map((u) => (u.id === updateId ? updated : u)),
+      }))
+      showToast('Barrier reopened for review')
+    })
   }
 
   const handleDeleteUpdate = (updateId: string) => {
