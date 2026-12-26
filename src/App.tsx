@@ -32,6 +32,12 @@ import type {
   TabId,
 } from './types'
 import { fetchCurrentSession, logoutFromBackend } from './utils/auth'
+import {
+  fetchUserBookmarks,
+  loadGuestBookmarkIds,
+  saveGuestBookmarkIds,
+  toggleBookmarkOnServer,
+} from './utils/bookmarks'
 import { clearState, loadState, saveState } from './utils/storage'
 import {
   deleteAuditFromDb,
@@ -68,6 +74,9 @@ export function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [notifLoading, setNotifLoading] = useState(false)
+  const [bookmarkedReportIds, setBookmarkedReportIds] = useState<string[]>(() =>
+    loadGuestBookmarkIds(),
+  )
   const seenNotifIds = useRef<Set<string>>(new Set())
   const initialNotifLoaded = useRef(false)
   const [a11yOpen, setA11yOpen] = useState(false)
@@ -206,6 +215,54 @@ export function App() {
 
   const openPlace = state.places.find((p) => p.id === openPlaceId) ?? null
   const activeBarriers = state.updates.filter((u) => u.type === 'barrier' && !u.resolved).length
+
+  // Sync report bookmarks from SQLite when signed in, or localStorage for guests
+  useEffect(() => {
+    if (authChecking) return
+    if (!session) {
+      return
+    }
+    let active = true
+    void fetchUserBookmarks().then((res) => {
+      if (active && res) setBookmarkedReportIds(res.submissionIds)
+    })
+    return () => {
+      active = false
+    }
+  }, [authChecking, session])
+
+  const handleToggleReportBookmark = useCallback(
+    async (submissionId: string, label?: string) => {
+      if (session) {
+        const res = await toggleBookmarkOnServer(submissionId)
+        if (!res) {
+          showToast('Could not update bookmark. Check server connection.')
+          return
+        }
+        setBookmarkedReportIds(res.submissionIds)
+        showToast(
+          res.bookmarked
+            ? `Bookmarked ${label ?? 'report'} in your account`
+            : `Removed ${label ?? 'report'} from bookmarks`,
+        )
+      } else {
+        setBookmarkedReportIds((prev) => {
+          const exists = prev.includes(submissionId)
+          const next = exists
+            ? prev.filter((id) => id !== submissionId)
+            : [submissionId, ...prev]
+          saveGuestBookmarkIds(next)
+          showToast(
+            exists
+              ? `Removed ${label ?? 'report'} from bookmarks`
+              : `Bookmarked ${label ?? 'report'} on this device`,
+          )
+          return next
+        })
+      }
+    },
+    [session, showToast],
+  )
 
   const handleToggleSave = (placeId: string) => {
     setState((prev) => {
@@ -626,6 +683,8 @@ export function App() {
           session={session}
           defaultNeighbourhood={state.neighbourhood}
           initialType={feedbackType}
+          bookmarkedIds={bookmarkedReportIds}
+          onToggleBookmark={(id, label) => void handleToggleReportBookmark(id, label)}
           onNotify={showToast}
           onTrackCode={openTracker}
         />
@@ -639,6 +698,8 @@ export function App() {
           neighbourhood={state.neighbourhood}
           session={session}
           currentUserId={session?.userId ?? null}
+          bookmarkedIds={bookmarkedReportIds}
+          onToggleBookmark={(id, label) => void handleToggleReportBookmark(id, label)}
           initialLayout={reportsLayout}
           onOpenReport={() => openHazardReport('damaged_footpath')}
           onOpenFeedback={() => {
@@ -667,6 +728,8 @@ export function App() {
         <ProgressView
           state={state}
           session={session}
+          bookmarkedReportIds={bookmarkedReportIds}
+          onToggleReportBookmark={(id, label) => void handleToggleReportBookmark(id, label)}
           onUpdateSettings={handleUpdateSettings}
           onOpenPlace={(p) => setOpenPlaceId(p.id)}
           onToggleSave={handleToggleSave}
@@ -711,6 +774,8 @@ export function App() {
           open={trackerOpen}
           initialCode={trackerCode}
           session={session}
+          bookmarkedIds={bookmarkedReportIds}
+          onToggleBookmark={(id, label) => void handleToggleReportBookmark(id, label)}
           onClose={() => setTrackerOpen(false)}
           onNotify={showToast}
         />

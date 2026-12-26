@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Bookmark,
   Check,
   CheckCircle2,
   Clock,
@@ -30,6 +31,8 @@ import { ReportComments } from './ReportComments'
 interface ReportTrackerPanelProps {
   initialCode?: string
   session?: AuthSession | null
+  bookmarkedIds?: string[]
+  onToggleBookmark?: (submissionId: string, label?: string) => void
   sampleCodes?: string[]
   onTracked?: (sub: AccessibilitySubmission) => void
   onNotify?: (msg: string) => void
@@ -40,6 +43,8 @@ const SAMPLE_FALLBACK = ['ACC-1041', 'ACC-1042', 'ACC-1043', 'ACC-1044']
 export function ReportTrackerPanel({
   initialCode = '',
   session = null,
+  bookmarkedIds = [],
+  onToggleBookmark,
   sampleCodes = SAMPLE_FALLBACK,
   onTracked,
   onNotify,
@@ -207,15 +212,40 @@ export function ReportTrackerPanel({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void lookup(submission.referenceCode)}
-              disabled={loading}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold hover:border-[var(--accent)] cursor-pointer shrink-0"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onToggleBookmark && (
+                <button
+                  type="button"
+                  onClick={() => onToggleBookmark(submission.id, submission.referenceCode)}
+                  aria-label={
+                    bookmarkedIds.includes(submission.id)
+                      ? `Remove bookmark for ${submission.referenceCode}`
+                      : `Bookmark ${submission.referenceCode}`
+                  }
+                  aria-pressed={bookmarkedIds.includes(submission.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                    bookmarkedIds.includes(submission.id)
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                      : 'bg-[var(--surface)] border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  <Bookmark
+                    className="w-3.5 h-3.5"
+                    fill={bookmarkedIds.includes(submission.id) ? 'currentColor' : 'none'}
+                  />
+                  {bookmarkedIds.includes(submission.id) ? 'Saved' : 'Save'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void lookup(submission.referenceCode)}
+                disabled={loading}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-xs font-bold hover:border-[var(--accent)] cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
           </div>
 
           {/* 3-Step Visual Status Stepper */}
@@ -393,6 +423,8 @@ interface ReportTrackerModalProps {
   open: boolean
   initialCode?: string
   session?: AuthSession | null
+  bookmarkedIds?: string[]
+  onToggleBookmark?: (submissionId: string, label?: string) => void
   onClose: () => void
   onNotify?: (msg: string) => void
 }
@@ -401,6 +433,8 @@ export function ReportTrackerModal({
   open,
   initialCode = '',
   session = null,
+  bookmarkedIds = [],
+  onToggleBookmark,
   onClose,
   onNotify,
 }: ReportTrackerModalProps) {
@@ -449,6 +483,8 @@ export function ReportTrackerModal({
         <ReportTrackerPanel
           initialCode={initialCode}
           session={session}
+          bookmarkedIds={bookmarkedIds}
+          onToggleBookmark={onToggleBookmark}
           onNotify={onNotify}
         />
       </div>

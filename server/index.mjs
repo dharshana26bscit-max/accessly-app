@@ -2345,6 +2345,94 @@ const server = createServer(async (req, res) => {
       return
     }
 
+    // =====================================================
+    // REPORT BOOKMARKS ENDPOINTS (SQLite Per-User)
+    // =====================================================
+
+    // 42. List bookmarked reports for signed-in user
+    if (req.method === 'GET' && pathname === '/api/bookmarks') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 200, { ok: true, submissionIds: [], submissions: [] })
+        return
+      }
+      const rows = db
+        .prepare(
+          `SELECT s.*, b.created_at AS bookmarked_at
+           FROM report_bookmarks b
+           JOIN submissions s ON s.id = b.submission_id
+           WHERE b.user_id = ?
+           ORDER BY b.created_at DESC`,
+        )
+        .all(activeUser.user_id)
+      sendJson(res, 200, {
+        ok: true,
+        submissionIds: rows.map((r) => r.id),
+        submissions: rows.map((r) => toSubmissionDto(r, false)),
+      })
+      return
+    }
+
+    // 43. Toggle bookmark on a report
+    if (req.method === 'POST' && pathname === '/api/bookmarks/toggle') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in to sync report bookmarks.' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const submissionId = String(body.submissionId || '').trim()
+      const sub = db.prepare('SELECT id FROM submissions WHERE id = ?').get(submissionId)
+      if (!sub) {
+        sendJson(res, 404, { ok: false, error: 'Report not found.' })
+        return
+      }
+
+      const existing = db
+        .prepare('SELECT id FROM report_bookmarks WHERE user_id = ? AND submission_id = ?')
+        .get(activeUser.user_id, submissionId)
+
+      let bookmarked = false
+      if (existing) {
+        db.prepare('DELETE FROM report_bookmarks WHERE id = ?').run(existing.id)
+      } else {
+        db.prepare(
+          `INSERT INTO report_bookmarks (id, user_id, submission_id, created_at)
+           VALUES (?, ?, ?, ?)`,
+        ).run(`bmk-${generateHex(8)}`, activeUser.user_id, submissionId, new Date().toISOString())
+        bookmarked = true
+      }
+
+      const ids = db
+        .prepare('SELECT submission_id FROM report_bookmarks WHERE user_id = ? ORDER BY created_at DESC')
+        .all(activeUser.user_id)
+        .map((r) => r.submission_id)
+
+      sendJson(res, 200, { ok: true, bookmarked, submissionIds: ids })
+      return
+    }
+
+    // 44. Remove a bookmark directly
+    const bmkDelMatch = pathname.match(/^\/api\/bookmarks\/([^/]+)$/)
+    if (req.method === 'DELETE' && bmkDelMatch) {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required.' })
+        return
+      }
+      const submissionId = decodeURIComponent(bmkDelMatch[1])
+      db.prepare('DELETE FROM report_bookmarks WHERE user_id = ? AND submission_id = ?').run(
+        activeUser.user_id,
+        submissionId,
+      )
+      const ids = db
+        .prepare('SELECT submission_id FROM report_bookmarks WHERE user_id = ? ORDER BY created_at DESC')
+        .all(activeUser.user_id)
+        .map((r) => r.submission_id)
+      sendJson(res, 200, { ok: true, submissionIds: ids })
+      return
+    }
+
     sendJson(res, 404, { ok: false, error: 'Endpoint not found' })
   } catch (err) {
     if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {

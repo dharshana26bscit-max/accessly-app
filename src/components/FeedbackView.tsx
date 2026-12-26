@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Bookmark,
   CheckCircle2,
   MapPin,
   MessageCircle,
@@ -38,6 +39,8 @@ interface FeedbackViewProps {
   session: AuthSession | null
   defaultNeighbourhood: string
   initialType?: SubmissionType
+  bookmarkedIds?: string[]
+  onToggleBookmark?: (submissionId: string, label?: string) => void
   onNotify: (msg: string) => void
   onTrackCode?: (code?: string) => void
 }
@@ -48,6 +51,8 @@ export function FeedbackView({
   session,
   defaultNeighbourhood,
   initialType = 'feedback',
+  bookmarkedIds = [],
+  onToggleBookmark,
   onNotify,
   onTrackCode,
 }: FeedbackViewProps) {
@@ -742,7 +747,25 @@ export function FeedbackView({
                       <span className="text-[11px] font-semibold text-[var(--text-subtle)]">
                         {item.authorName} · {formatRelativeDate(item.createdAt)}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {onToggleBookmark && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleBookmark(item.id, item.referenceCode)}
+                            aria-pressed={bookmarkedIds.includes(item.id)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                              bookmarkedIds.includes(item.id)
+                                ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                                : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--accent)]'
+                            }`}
+                          >
+                            <Bookmark
+                              className="w-3.5 h-3.5"
+                              fill={bookmarkedIds.includes(item.id) ? 'currentColor' : 'none'}
+                            />
+                            {bookmarkedIds.includes(item.id) ? 'Saved' : 'Save'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>

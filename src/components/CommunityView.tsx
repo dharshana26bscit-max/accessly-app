@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Bookmark,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -50,6 +51,8 @@ interface CommunityViewProps {
   neighbourhood: string
   session?: AuthSession | null
   currentUserId?: string | null
+  bookmarkedIds?: string[]
+  onToggleBookmark?: (submissionId: string, label?: string) => void
   initialLayout?: LayoutMode
   onOpenReport: () => void
   onOpenFeedback: () => void
@@ -110,6 +113,8 @@ export function CommunityView({
   neighbourhood,
   session = null,
   currentUserId,
+  bookmarkedIds = [],
+  onToggleBookmark,
   initialLayout = 'list',
   onOpenReport,
   onOpenFeedback,
@@ -135,6 +140,7 @@ export function CommunityView({
   const [onlyWithGps, setOnlyWithGps] = useState(false)
   const [onlyWithReply, setOnlyWithReply] = useState(false)
   const [onlyMine, setOnlyMine] = useState(false)
+  const [onlyBookmarked, setOnlyBookmarked] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [groupBy, setGroupBy] = useState<GroupBy>('status')
   const [sortBy, setSortBy] = useState<SortBy>('newest')
@@ -313,6 +319,9 @@ export function CommunityView({
       }
       if (onlyWithReply && !item.adminNote) return false
       if (onlyMine && (!currentUserId || item.submissionRef?.userId !== currentUserId)) return false
+      if (onlyBookmarked && (!item.submissionRef || !bookmarkedIds.includes(item.submissionRef.id))) {
+        return false
+      }
       if (!q) return true
       return (
         item.title.toLowerCase().includes(q) ||
@@ -354,6 +363,8 @@ export function CommunityView({
     onlyWithGps,
     onlyWithReply,
     onlyMine,
+    onlyBookmarked,
+    bookmarkedIds,
     currentUserId,
     baseTimestamp,
     query,
@@ -369,6 +380,7 @@ export function CommunityView({
     onlyWithGps,
     onlyWithReply,
     onlyMine,
+    onlyBookmarked,
   ].filter(Boolean).length
 
   const resetAllFilters = () => {
@@ -383,6 +395,7 @@ export function CommunityView({
     setOnlyWithGps(false)
     setOnlyWithReply(false)
     setOnlyMine(false)
+    setOnlyBookmarked(false)
     setQuery('')
   }
 
@@ -539,6 +552,13 @@ export function CommunityView({
       key: 'mine',
       label: 'My Reports',
       onRemove: () => setOnlyMine(false),
+    })
+  }
+  if (onlyBookmarked) {
+    activePills.push({
+      key: 'saved',
+      label: 'Bookmarked',
+      onRemove: () => setOnlyBookmarked(false),
     })
   }
 
@@ -908,6 +928,11 @@ export function CommunityView({
                   label="Has Reply"
                   onClick={() => setOnlyWithReply((v) => !v)}
                 />
+                <ToggleChip
+                  active={onlyBookmarked}
+                  label={`Saved (${bookmarkedIds.length})`}
+                  onClick={() => setOnlyBookmarked((v) => !v)}
+                />
                 {currentUserId && (
                   <ToggleChip
                     active={onlyMine}
@@ -967,6 +992,8 @@ export function CommunityView({
         <ReportsMap
           items={filtered}
           session={session}
+          bookmarkedIds={bookmarkedIds}
+          onToggleBookmark={onToggleBookmark}
           upvotedIds={upvotedIds}
           onNotify={onNotify}
           onUpvote={(item) => {
@@ -1203,6 +1230,29 @@ export function CommunityView({
                               >
                                 <ThumbsUp className="w-3.5 h-3.5" />
                                 {upvoted ? 'Supported' : 'Support'} ({item.upvotes})
+                              </button>
+                            )}
+                            {item.submissionRef && onToggleBookmark && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleBookmark(item.submissionRef!.id, item.refCode)}
+                                aria-label={
+                                  bookmarkedIds.includes(item.submissionRef.id)
+                                    ? `Remove bookmark for ${item.refCode}`
+                                    : `Bookmark ${item.refCode}`
+                                }
+                                aria-pressed={bookmarkedIds.includes(item.submissionRef.id)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                                  bookmarkedIds.includes(item.submissionRef.id)
+                                    ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                                    : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--accent)]'
+                                }`}
+                              >
+                                <Bookmark
+                                  className="w-3.5 h-3.5"
+                                  fill={bookmarkedIds.includes(item.submissionRef.id) ? 'currentColor' : 'none'}
+                                />
+                                {bookmarkedIds.includes(item.submissionRef.id) ? 'Saved' : 'Save'}
                               </button>
                             )}
                             {item.submissionRef && (

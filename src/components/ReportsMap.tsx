@@ -1,6 +1,7 @@
 import {
   Accessibility,
   Ban,
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -57,6 +58,8 @@ export interface MapReportItem {
 interface ReportsMapProps {
   items: MapReportItem[]
   session?: AuthSession | null
+  bookmarkedIds?: string[]
+  onToggleBookmark?: (submissionId: string, label?: string) => void
   upvotedIds: string[]
   onUpvote: (item: MapReportItem) => void
   onOpenPlace?: (item: MapReportItem) => void
@@ -150,6 +153,8 @@ function PinGlyph({ item }: { item: MapReportItem }) {
 export function ReportsMap({
   items,
   session = null,
+  bookmarkedIds = [],
+  onToggleBookmark,
   upvotedIds,
   onUpvote,
   onOpenPlace,
@@ -549,6 +554,30 @@ export function ReportsMap({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
               <div className="flex flex-wrap items-center gap-2">
+                {activeItem.submissionRef && onToggleBookmark && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleBookmark(activeItem.submissionRef!.id, activeItem.refCode)
+                    }
+                    aria-pressed={bookmarkedIds.includes(activeItem.submissionRef.id)}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                      bookmarkedIds.includes(activeItem.submissionRef.id)
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                        : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--accent)]'
+                    }`}
+                  >
+                    <Bookmark
+                      className="w-3.5 h-3.5"
+                      fill={
+                        bookmarkedIds.includes(activeItem.submissionRef.id)
+                          ? 'currentColor'
+                          : 'none'
+                      }
+                    />
+                    {bookmarkedIds.includes(activeItem.submissionRef.id) ? 'Saved' : 'Save'}
+                  </button>
+                )}
                 {activeItem.submissionRef && (
                   <button
                     type="button"

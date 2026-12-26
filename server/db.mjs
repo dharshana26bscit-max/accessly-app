@@ -212,6 +212,16 @@ db.exec(`
     FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS report_bookmarks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    submission_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, submission_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
@@ -228,6 +238,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_discussions_area ON discussions(neighbourhood);
   CREATE INDEX IF NOT EXISTS idx_disc_replies_disc ON discussion_replies(discussion_id);
   CREATE INDEX IF NOT EXISTS idx_report_comments_sub ON report_comments(submission_id);
+  CREATE INDEX IF NOT EXISTS idx_bookmarks_user ON report_bookmarks(user_id);
 `)
 
 // Safe additive migration for existing SQLite databases created before prompt 7
@@ -735,6 +746,19 @@ if (commentCount === 0) {
       7,
       new Date(nowMs - 1000 * 60 * 60 * 4).toISOString(),
     )
+  }
+}
+
+// Seed a starter bookmark for demo member if empty
+const bmCount = db.prepare('SELECT COUNT(*) AS c FROM report_bookmarks').get().c
+if (bmCount === 0) {
+  const sub1 = db.prepare("SELECT id FROM submissions WHERE id = 'sub-seed-1'").get()
+  const maya = db.prepare('SELECT id FROM users WHERE id = ?').get(DEMO_USER.id)
+  if (sub1 && maya) {
+    db.prepare(
+      `INSERT OR IGNORE INTO report_bookmarks (id, user_id, submission_id, created_at)
+       VALUES (?, ?, ?, ?)`,
+    ).run('bmk-seed-1', maya.id, sub1.id, new Date().toISOString())
   }
 }
 

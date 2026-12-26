@@ -52,6 +52,8 @@ import { ReportTrackerPanel } from './ReportTracker'
 interface ProgressViewProps {
   state: AppState
   session: AuthSession | null
+  bookmarkedReportIds?: string[]
+  onToggleReportBookmark?: (submissionId: string, label?: string) => void
   onUpdateSettings: (patch: Partial<AccessibilitySettings>) => void
   onOpenPlace: (place: Place) => void
   onToggleSave: (placeId: string) => void
@@ -83,6 +85,8 @@ function BadgeGlyph({ icon }: { icon: BadgeDef['icon'] }) {
 export function ProgressView({
   state,
   session,
+  bookmarkedReportIds = [],
+  onToggleReportBookmark,
   onUpdateSettings,
   onOpenPlace,
   onToggleSave,
@@ -97,7 +101,18 @@ export function ProgressView({
   const [confirmReset, setConfirmReset] = useState(false)
   const [auditEvents, setAuditEvents] = useState<AuthAuditEvent[]>([])
   const [myReports, setMyReports] = useState<AccessibilitySubmission[]>([])
+  const [allReports, setAllReports] = useState<AccessibilitySubmission[]>([])
   const [trackerCode, setTrackerCode] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void fetchSubmissions().then((res) => {
+      if (active && res.ok) setAllReports(res.submissions)
+    })
+    return () => {
+      active = false
+    }
+  }, [bookmarkedReportIds.length])
 
   useEffect(() => {
     if (!session) {
@@ -116,6 +131,8 @@ export function ProgressView({
       active = false
     }
   }, [session])
+
+  const savedReports = allReports.filter((r) => bookmarkedReportIds.includes(r.id))
 
   const points = computePoints(state)
   const level = getContributorLevel(points)
@@ -257,7 +274,7 @@ export function ProgressView({
             <div className="text-[11px] font-semibold text-[var(--text-muted)]">Check-Ins</div>
           </div>
           <div className="p-3 rounded-2xl bg-[var(--surface-muted)] text-center">
-            <div className="text-lg font-extrabold">{savedPlaces.length}</div>
+            <div className="text-lg font-extrabold">{savedPlaces.length + savedReports.length}</div>
             <div className="text-[11px] font-semibold text-[var(--text-muted)]">Saved</div>
           </div>
           <div className="p-3 rounded-2xl bg-[var(--surface-muted)] text-center">
@@ -275,7 +292,7 @@ export function ProgressView({
           [
             { id: 'track', label: `Track Reports${session ? ` (${myReports.length})` : ''}` },
             { id: 'audits', label: `History (${state.audits.length})` },
-            { id: 'saved', label: `Saved (${savedPlaces.length})` },
+            { id: 'saved', label: `Saved (${savedPlaces.length + savedReports.length})` },
             { id: 'badges', label: `Badges (${unlockedCount})` },
             { id: 'settings', label: 'Accessibility' },
           ] as const
@@ -355,7 +372,13 @@ export function ProgressView({
                 Enter any tracking code (`ACC-XXXX`) to see its live status and admin response history.
               </p>
             </div>
-            <ReportTrackerPanel key={trackerCode || 'default'} initialCode={trackerCode} />
+            <ReportTrackerPanel
+              key={trackerCode || 'default'}
+              initialCode={trackerCode}
+              session={session}
+              bookmarkedIds={bookmarkedReportIds}
+              onToggleBookmark={onToggleReportBookmark}
+            />
           </div>
         </section>
       )}
@@ -440,62 +463,136 @@ export function ProgressView({
         </section>
       )}
 
-      {/* Saved Places */}
+      {/* Saved Reports & Places */}
       {section === 'saved' && (
-        <section className="space-y-3 animate-fade-in">
-          {savedPlaces.length === 0 ? (
-            <div className="app-card rounded-3xl p-8 text-center">
-              <Bookmark className="w-9 h-9 text-[var(--text-subtle)] mx-auto mb-2" />
-              <h2 className="text-base font-extrabold">No saved places yet</h2>
-              <p className="text-sm text-[var(--text-muted)] mt-1">
-                Tap the bookmark icon on any spot in Explore to keep it handy offline.
-              </p>
+        <section className="space-y-5 animate-fade-in">
+          {/* Saved / Bookmarked Accessibility Reports */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-base font-extrabold">
+                Bookmarked Reports ({savedReports.length})
+              </h2>
+              <span className="text-xs font-medium text-[var(--text-subtle)]">
+                {session ? 'Synced to SQLite' : 'Saved on this device'}
+              </span>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {savedPlaces.map((place) => {
-                const tone = scoreTone(place.score)
-                return (
-                  <div
-                    key={place.id}
-                    className="app-card rounded-3xl p-4 flex items-center gap-3"
-                  >
-                    <div
-                      className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${categoryTint(place.category)}`}
+
+            {savedReports.length === 0 ? (
+              <div className="app-card rounded-3xl p-6 text-center">
+                <Bookmark className="w-8 h-8 text-[var(--text-subtle)] mx-auto mb-2" />
+                <div className="text-sm font-extrabold">No bookmarked reports yet</div>
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  Tap <strong>Save</strong> on any accessibility report in Reports, Map, or Feedback to keep track of it here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {savedReports.map((rep) => {
+                  const st = STATUS_META[rep.status]
+                  return (
+                    <article
+                      key={rep.id}
+                      className="app-card rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3"
                     >
-                      <CategoryIcon category={place.category} />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPlace(place)}
-                      className="flex-1 min-w-0 text-left cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-extrabold truncate">{place.name}</h3>
-                        <span
-                          className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0"
-                          style={{ backgroundColor: tone.bg, color: tone.color }}
+                      <button
+                        type="button"
+                        onClick={() => onTrackCode(rep.referenceCode)}
+                        className="flex-1 min-w-[200px] text-left cursor-pointer space-y-1"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[10.5px] font-extrabold px-2 py-0.5 rounded bg-[var(--surface-muted)] border border-[var(--border)]">
+                            {rep.referenceCode}
+                          </span>
+                          <span
+                            className="text-[10.5px] font-extrabold px-2 py-0.5 rounded-full"
+                            style={{ backgroundColor: st.bg, color: st.color }}
+                          >
+                            {st.label}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-extrabold leading-snug">{rep.title}</h3>
+                        <p className="text-xs text-[var(--text-muted)] truncate">
+                          {rep.location} · {rep.neighbourhood} · Updated{' '}
+                          {formatRelativeDate(rep.updatedAt)}
+                        </p>
+                      </button>
+
+                      {onToggleReportBookmark && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleReportBookmark(rep.id, rep.referenceCode)}
+                          aria-label={`Remove bookmark for ${rep.referenceCode}`}
+                          className="p-2 rounded-xl text-[var(--accent)] bg-[var(--accent-soft)] cursor-pointer shrink-0"
                         >
-                          {place.score}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                        {place.address} · {place.distanceKm.toFixed(1)} km
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onToggleSave(place.id)}
-                      aria-label={`Remove ${place.name} from saved`}
-                      className="p-2 rounded-xl text-[var(--accent)] bg-[var(--accent-soft)] cursor-pointer shrink-0"
+                          <Bookmark className="w-4 h-4" fill="currentColor" />
+                        </button>
+                      )}
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Saved Places */}
+          <div className="space-y-3">
+            <h2 className="text-base font-extrabold px-1">
+              Saved Places ({savedPlaces.length})
+            </h2>
+            {savedPlaces.length === 0 ? (
+              <div className="app-card rounded-3xl p-6 text-center">
+                <Bookmark className="w-8 h-8 text-[var(--text-subtle)] mx-auto mb-2" />
+                <h3 className="text-sm font-extrabold">No saved places yet</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  Tap the bookmark icon on any spot in Explore to keep it handy offline.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {savedPlaces.map((place) => {
+                  const tone = scoreTone(place.score)
+                  return (
+                    <div
+                      key={place.id}
+                      className="app-card rounded-3xl p-4 flex items-center gap-3"
                     >
-                      <Bookmark className="w-4 h-4" fill="currentColor" />
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          )}
+                      <div
+                        className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${categoryTint(place.category)}`}
+                      >
+                        <CategoryIcon category={place.category} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenPlace(place)}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-extrabold truncate">{place.name}</h3>
+                          <span
+                            className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                            style={{ backgroundColor: tone.bg, color: tone.color }}
+                          >
+                            {place.score}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                          {place.address} · {place.distanceKm.toFixed(1)} km
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleSave(place.id)}
+                        aria-label={`Remove ${place.name} from saved`}
+                        className="p-2 rounded-xl text-[var(--accent)] bg-[var(--accent-soft)] cursor-pointer shrink-0"
+                      >
+                        <Bookmark className="w-4 h-4" fill="currentColor" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         </section>
       )}
 
