@@ -72,13 +72,31 @@ export interface SubmissionResponse {
   createdAt: string
 }
 
+export type ReportCommentKind =
+  | 'comment'
+  | 'helpful_tip'
+  | 'confirm_issue'
+  | 'fixed_update'
+
+export interface ReportComment {
+  id: string
+  submissionId: string
+  userId: string | null
+  authorName: string
+  authorRole: MemberRole
+  kind: ReportCommentKind
+  body: string
+  helpfulVotes: number
+  createdAt: string
+}
+
 export interface AppNotification {
   id: string
   submissionId: string | null
   referenceCode: string
   title: string
   message: string
-  type: 'status_change' | 'admin_response'
+  type: 'status_change' | 'admin_response' | 'comment'
   status: SubmissionStatus | null
   isRead: boolean
   createdAt: string
@@ -105,6 +123,7 @@ export interface AccessibilitySubmission {
   photoData?: string | null
   photos?: SubmissionPhoto[]
   responses?: SubmissionResponse[]
+  commentCount?: number
   history?: SubmissionStatusEvent[]
   status: SubmissionStatus
   adminNote: string | null

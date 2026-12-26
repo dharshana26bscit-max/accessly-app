@@ -199,6 +199,19 @@ db.exec(`
     FOREIGN KEY (discussion_id) REFERENCES discussions(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS report_comments (
+    id TEXT PRIMARY KEY,
+    submission_id TEXT NOT NULL,
+    user_id TEXT,
+    author_name TEXT NOT NULL,
+    author_role TEXT NOT NULL DEFAULT 'Resident',
+    kind TEXT NOT NULL DEFAULT 'comment',
+    body TEXT NOT NULL,
+    helpful_votes INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
@@ -214,6 +227,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_discussions_topic ON discussions(topic);
   CREATE INDEX IF NOT EXISTS idx_discussions_area ON discussions(neighbourhood);
   CREATE INDEX IF NOT EXISTS idx_disc_replies_disc ON discussion_replies(discussion_id);
+  CREATE INDEX IF NOT EXISTS idx_report_comments_sub ON report_comments(submission_id);
 `)
 
 // Safe additive migration for existing SQLite databases created before prompt 7
@@ -673,6 +687,55 @@ if (discCount === 0) {
     new Date(nowMs - 1000 * 60 * 60 * 11).toISOString(),
     new Date(nowMs - 1000 * 60 * 60 * 11).toISOString(),
   )
+}
+
+// Seed sample community comments & helpful tips on reports if empty
+const commentCount = db.prepare('SELECT COUNT(*) AS c FROM report_comments').get().c
+if (commentCount === 0) {
+  const nowMs = Date.now()
+  const insComment = db.prepare(
+    `INSERT INTO report_comments (id, submission_id, user_id, author_name, author_role, kind, body, helpful_votes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+  const sub1 = db.prepare("SELECT id FROM submissions WHERE id = 'sub-seed-1'").get()
+  const sub3 = db.prepare("SELECT id FROM submissions WHERE id = 'sub-seed-3'").get()
+  if (sub1) {
+    insComment.run(
+      'rcm-seed-1',
+      sub1.id,
+      DEMO_USER.id,
+      DEMO_USER.name,
+      'Accessibility Advocate',
+      'helpful_tip',
+      'Until the bollard lights are replaced, entering from the well-lit east plaza walkway is much easier to see after 6 PM.',
+      9,
+      new Date(nowMs - 1000 * 60 * 60 * 10).toISOString(),
+    )
+    insComment.run(
+      'rcm-seed-2',
+      sub1.id,
+      null,
+      'David K.',
+      'Resident',
+      'confirm_issue',
+      'Walked past last night around 7:30 PM — both lights are still out. Glad to see work order #4821 is scheduled.',
+      4,
+      new Date(nowMs - 1000 * 60 * 60 * 5).toISOString(),
+    )
+  }
+  if (sub3) {
+    insComment.run(
+      'rcm-seed-3',
+      sub3.id,
+      null,
+      'Jonas L.',
+      'Resident',
+      'helpful_tip',
+      'The crosswalk 30 metres north by Cedar Ave stays clear during morning deliveries and has flush curb cuts on both sides.',
+      7,
+      new Date(nowMs - 1000 * 60 * 60 * 4).toISOString(),
+    )
+  }
 }
 
 cleanupExpiredRows()

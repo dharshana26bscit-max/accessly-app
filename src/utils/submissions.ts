@@ -3,6 +3,8 @@ import type {
   AppNotification,
   AuditRecord,
   IssueSubtype,
+  ReportComment,
+  ReportCommentKind,
   SubmissionSeverity,
   SubmissionStatus,
   SubmissionType,
@@ -539,4 +541,86 @@ export async function dismissNotification(id: string): Promise<boolean> {
     { method: 'DELETE' },
   )
   return !networkError && status === 200 && Boolean(data?.ok)
+}
+
+export const COMMENT_KIND_META: Record<
+  ReportCommentKind,
+  { label: string; color: string; bg: string }
+> = {
+  comment: { label: 'Comment', color: 'var(--text-muted)', bg: 'var(--surface-muted)' },
+  helpful_tip: { label: 'Helpful Tip', color: 'var(--accent)', bg: 'var(--accent-soft)' },
+  confirm_issue: { label: 'Still Present', color: 'var(--warn)', bg: 'var(--warn-soft)' },
+  fixed_update: { label: 'Looks Fixed', color: 'var(--good)', bg: 'var(--good-soft)' },
+}
+
+export async function fetchReportComments(
+  submissionId: string,
+): Promise<{ ok: true; comments: ReportComment[] } | { ok: false; error: string }> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    comments?: ReportComment[]
+    error?: string
+  }>(`/submissions/${encodeURIComponent(submissionId)}/comments`, { method: 'GET' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !Array.isArray(data.comments)) {
+    return { ok: false, error: data?.error ?? 'Could not load comments.' }
+  }
+  return { ok: true, comments: data.comments }
+}
+
+export async function postReportComment(
+  submissionId: string,
+  payload: { body: string; kind: ReportCommentKind; authorName?: string },
+): Promise<
+  | { ok: true; comment: ReportComment; commentCount: number }
+  | { ok: false; error: string }
+> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    comment?: ReportComment
+    commentCount?: number
+    error?: string
+  }>(`/submissions/${encodeURIComponent(submissionId)}/comments`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || !data.comment) {
+    return { ok: false, error: data?.error ?? 'Could not post comment.' }
+  }
+  return {
+    ok: true,
+    comment: data.comment,
+    commentCount: data.commentCount ?? 1,
+  }
+}
+
+export async function markCommentHelpful(
+  commentId: string,
+): Promise<{ ok: true; helpfulVotes: number } | { ok: false; error: string }> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    helpfulVotes?: number
+    error?: string
+  }>(`/report-comments/${encodeURIComponent(commentId)}/helpful`, { method: 'POST' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok || typeof data.helpfulVotes !== 'number') {
+    return { ok: false, error: data?.error ?? 'Could not mark comment helpful.' }
+  }
+  return { ok: true, helpfulVotes: data.helpfulVotes }
+}
+
+export async function deleteReportComment(
+  commentId: string,
+): Promise<{ ok: true; commentCount: number } | { ok: false; error: string }> {
+  const { status, data, networkError } = await request<{
+    ok: boolean
+    commentCount?: number
+    error?: string
+  }>(`/report-comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' })
+  if (networkError) return { ok: false, error: OFFLINE_ERROR }
+  if (status >= 400 || !data?.ok) {
+    return { ok: false, error: data?.error ?? 'Could not delete comment.' }
+  }
+  return { ok: true, commentCount: data.commentCount ?? 0 }
 }

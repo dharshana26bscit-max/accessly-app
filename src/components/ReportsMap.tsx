@@ -17,6 +17,7 @@ import {
 import { useMemo, useState } from 'react'
 import type {
   AccessibilitySubmission,
+  AuthSession,
   SubmissionSeverity,
   SubmissionStatus,
 } from '../types'
@@ -27,6 +28,7 @@ import {
   formatRelativeDate,
 } from '../utils/submissions'
 import { PhotoGallery } from './PhotoGallery'
+import { ReportComments } from './ReportComments'
 
 export interface MapReportItem {
   id: string
@@ -54,9 +56,11 @@ export interface MapReportItem {
 
 interface ReportsMapProps {
   items: MapReportItem[]
+  session?: AuthSession | null
   upvotedIds: string[]
   onUpvote: (item: MapReportItem) => void
   onOpenPlace?: (item: MapReportItem) => void
+  onNotify?: (msg: string) => void
 }
 
 const SEVERITY_PIN_COLOR: Record<SubmissionSeverity, string> = {
@@ -145,9 +149,11 @@ function PinGlyph({ item }: { item: MapReportItem }) {
 
 export function ReportsMap({
   items,
+  session = null,
   upvotedIds,
   onUpvote,
   onOpenPlace,
+  onNotify,
 }: ReportsMapProps) {
   const [selectedId, setSelectedId] = useState<string | null>(items[0]?.id ?? null)
   const [colorMode, setColorMode] = useState<'severity' | 'status'>('severity')
@@ -528,6 +534,17 @@ export function ReportsMap({
                 </div>
                 <p className="text-[var(--text)]">{activeItem.adminNote}</p>
               </div>
+            )}
+
+            {activeItem.submissionRef && (
+              <ReportComments
+                key={activeItem.submissionRef.id}
+                submissionId={activeItem.submissionRef.id}
+                session={session}
+                initialCount={activeItem.submissionRef.commentCount ?? 0}
+                compact
+                onNotify={onNotify}
+              />
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">

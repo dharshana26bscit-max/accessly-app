@@ -11,7 +11,11 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { AccessibilitySubmission, SubmissionStatus } from '../types'
+import type {
+  AccessibilitySubmission,
+  AuthSession,
+  SubmissionStatus,
+} from '../types'
 import {
   ISSUE_SUBTYPE_META,
   SEVERITY_META,
@@ -21,19 +25,24 @@ import {
   trackSubmissionByCode,
 } from '../utils/submissions'
 import { PhotoGallery } from './PhotoGallery'
+import { ReportComments } from './ReportComments'
 
 interface ReportTrackerPanelProps {
   initialCode?: string
+  session?: AuthSession | null
   sampleCodes?: string[]
   onTracked?: (sub: AccessibilitySubmission) => void
+  onNotify?: (msg: string) => void
 }
 
 const SAMPLE_FALLBACK = ['ACC-1041', 'ACC-1042', 'ACC-1043', 'ACC-1044']
 
 export function ReportTrackerPanel({
   initialCode = '',
+  session = null,
   sampleCodes = SAMPLE_FALLBACK,
   onTracked,
+  onNotify,
 }: ReportTrackerPanelProps) {
   const [codeInput, setCodeInput] = useState(initialCode)
   const [loading, setLoading] = useState(false)
@@ -309,6 +318,14 @@ export function ReportTrackerPanel({
               })}
             </ol>
           </div>
+
+          {/* Community Comments & Helpful Feedback */}
+          <ReportComments
+            submissionId={submission.id}
+            session={session}
+            initialCount={submission.commentCount ?? 0}
+            onNotify={onNotify}
+          />
         </div>
       )}
     </div>
@@ -375,13 +392,17 @@ function StatusStepper({ status }: { status: SubmissionStatus }) {
 interface ReportTrackerModalProps {
   open: boolean
   initialCode?: string
+  session?: AuthSession | null
   onClose: () => void
+  onNotify?: (msg: string) => void
 }
 
 export function ReportTrackerModal({
   open,
   initialCode = '',
+  session = null,
   onClose,
+  onNotify,
 }: ReportTrackerModalProps) {
   useEffect(() => {
     if (!open) return
@@ -425,7 +446,11 @@ export function ReportTrackerModal({
           </button>
         </div>
 
-        <ReportTrackerPanel initialCode={initialCode} />
+        <ReportTrackerPanel
+          initialCode={initialCode}
+          session={session}
+          onNotify={onNotify}
+        />
       </div>
     </div>
   )

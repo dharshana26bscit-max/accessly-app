@@ -637,6 +637,7 @@ export function App() {
           updates={state.updates}
           localAudits={state.audits}
           neighbourhood={state.neighbourhood}
+          session={session}
           currentUserId={session?.userId ?? null}
           initialLayout={reportsLayout}
           onOpenReport={() => openHazardReport('damaged_footpath')}
@@ -709,7 +710,9 @@ export function App() {
           key={trackerKey}
           open={trackerOpen}
           initialCode={trackerCode}
+          session={session}
           onClose={() => setTrackerOpen(false)}
+          onNotify={showToast}
         />
       )}
 

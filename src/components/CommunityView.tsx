@@ -9,6 +9,7 @@ import {
   LayoutList,
   Map as MapIcon,
   MapPin,
+  MessageCircle,
   MessageSquarePlus,
   Plus,
   RefreshCw,
@@ -24,6 +25,7 @@ import { NEIGHBOURHOODS } from '../data/seed'
 import type {
   AccessibilitySubmission,
   AuditRecord,
+  AuthSession,
   CommunityUpdate,
   SubmissionSeverity,
   SubmissionStatus,
@@ -39,12 +41,14 @@ import {
   upvoteSubmission,
 } from '../utils/submissions'
 import { PhotoGallery } from './PhotoGallery'
+import { ReportComments } from './ReportComments'
 import { ReportsMap } from './ReportsMap'
 
 interface CommunityViewProps {
   updates: CommunityUpdate[]
   localAudits: AuditRecord[]
   neighbourhood: string
+  session?: AuthSession | null
   currentUserId?: string | null
   initialLayout?: LayoutMode
   onOpenReport: () => void
@@ -104,6 +108,7 @@ export function CommunityView({
   updates,
   localAudits,
   neighbourhood,
+  session = null,
   currentUserId,
   initialLayout = 'list',
   onOpenReport,
@@ -961,7 +966,9 @@ export function CommunityView({
       ) : layout === 'map' ? (
         <ReportsMap
           items={filtered}
+          session={session}
           upvotedIds={upvotedIds}
+          onNotify={onNotify}
           onUpvote={(item) => {
             const match = filtered.find((f) => f.id === item.id)
             if (match) void handleUpvote(match)
@@ -1163,6 +1170,21 @@ export function CommunityView({
                                 </p>
                               </div>
                             )}
+                            {item.submissionRef && (
+                              <ReportComments
+                                submissionId={item.submissionRef.id}
+                                session={session}
+                                initialCount={item.submissionRef.commentCount ?? 0}
+                                onNotify={onNotify}
+                                onCountChange={(count) =>
+                                  setSubmissions((prev) =>
+                                    prev.map((s) =>
+                                      s.id === item.id ? { ...s, commentCount: count } : s,
+                                    ),
+                                  )
+                                }
+                              />
+                            )}
                           </div>
                         )}
 
@@ -1181,6 +1203,16 @@ export function CommunityView({
                               >
                                 <ThumbsUp className="w-3.5 h-3.5" />
                                 {upvoted ? 'Supported' : 'Support'} ({item.upvotes})
+                              </button>
+                            )}
+                            {item.submissionRef && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpanded(item.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)]/60 transition-colors cursor-pointer"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                {item.submissionRef.commentCount ?? 0}
                               </button>
                             )}
                             {item.submissionRef && onTrackCode && (

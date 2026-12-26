@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   MapPin,
+  MessageCircle,
   MessageSquarePlus,
   RefreshCw,
   Search,
@@ -31,6 +32,7 @@ import {
 } from '../utils/submissions'
 import { PhotoGallery } from './PhotoGallery'
 import { type DraftPhoto, PhotoUploader } from './PhotoUploader'
+import { ReportComments } from './ReportComments'
 
 interface FeedbackViewProps {
   session: AuthSession | null
@@ -79,6 +81,7 @@ export function FeedbackView({
   const [areaFilter, setAreaFilter] = useState<string>('All Areas')
   const [query, setQuery] = useState('')
   const [upvotedIds, setUpvotedIds] = useState<string[]>([])
+  const [openCommentsIds, setOpenCommentsIds] = useState<string[]>([])
 
   const refreshBoard = useCallback(async () => {
     setLoading(true)
@@ -739,20 +742,57 @@ export function FeedbackView({
                       <span className="text-[11px] font-semibold text-[var(--text-subtle)]">
                         {item.authorName} · {formatRelativeDate(item.createdAt)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleUpvote(item.id)}
-                        disabled={upvoted}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-                          upvoted
-                            ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)] cursor-default'
-                            : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer'
-                        }`}
-                      >
-                        <ThumbsUp className="w-3.5 h-3.5" />
-                        {upvoted ? 'Supported' : 'Support'} ({item.upvotes})
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenCommentsIds((prev) =>
+                              prev.includes(item.id)
+                                ? prev.filter((id) => id !== item.id)
+                                : [...prev, item.id],
+                            )
+                          }
+                          aria-expanded={openCommentsIds.includes(item.id)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                            openCommentsIds.includes(item.id)
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                              : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          Comments ({item.commentCount ?? 0})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleUpvote(item.id)}
+                          disabled={upvoted}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                            upvoted
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)] cursor-default'
+                              : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer'
+                          }`}
+                        >
+                          <ThumbsUp className="w-3.5 h-3.5" />
+                          {upvoted ? 'Supported' : 'Support'} ({item.upvotes})
+                        </button>
+                      </div>
                     </div>
+
+                    {openCommentsIds.includes(item.id) && (
+                      <ReportComments
+                        submissionId={item.id}
+                        session={session}
+                        initialCount={item.commentCount ?? 0}
+                        onNotify={onNotify}
+                        onCountChange={(count) =>
+                          setItems((prev) =>
+                            prev.map((row) =>
+                              row.id === item.id ? { ...row, commentCount: count } : row,
+                            ),
+                          )
+                        }
+                      />
+                    )}
                   </article>
                 )
               })}

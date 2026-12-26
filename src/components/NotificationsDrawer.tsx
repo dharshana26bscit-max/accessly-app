@@ -1,6 +1,7 @@
 import {
   Bell,
   CheckCheck,
+  MessageCircle,
   MessageSquareText,
   RefreshCw,
   ShieldCheck,
@@ -163,11 +164,15 @@ export function NotificationsDrawer({
                     className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                       n.type === 'admin_response'
                         ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'bg-[var(--info-soft)] text-[var(--info)]'
+                        : n.type === 'comment'
+                          ? 'bg-[var(--good-soft)] text-[var(--good)]'
+                          : 'bg-[var(--info-soft)] text-[var(--info)]'
                     }`}
                   >
                     {n.type === 'admin_response' ? (
                       <MessageSquareText className="w-4 h-4" />
+                    ) : n.type === 'comment' ? (
+                      <MessageCircle className="w-4 h-4" />
                     ) : (
                       <ShieldCheck className="w-4 h-4" />
                     )}

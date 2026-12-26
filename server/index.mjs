@@ -248,9 +248,33 @@ function syncLatestPublicAdminNote(submissionId) {
   )
 }
 
+const ALLOWED_COMMENT_KINDS = new Set([
+  'comment',
+  'helpful_tip',
+  'confirm_issue',
+  'fixed_update',
+])
+
+function toReportCommentDto(row) {
+  return {
+    id: row.id,
+    submissionId: row.submission_id,
+    userId: row.user_id,
+    authorName: row.author_name,
+    authorRole: row.author_role,
+    kind: row.kind,
+    body: row.body,
+    helpfulVotes: row.helpful_votes,
+    createdAt: row.created_at,
+  }
+}
+
 function toSubmissionDto(row, includeEmail = false, includeHistory = false) {
   const photos = getSubmissionPhotos(row)
   const responses = getSubmissionResponses(row.id, includeEmail)
+  const commentCount = db
+    .prepare('SELECT COUNT(*) AS c FROM report_comments WHERE submission_id = ?')
+    .get(row.id).c
   return {
     id: row.id,
     referenceCode: row.reference_code,
@@ -272,6 +296,7 @@ function toSubmissionDto(row, includeEmail = false, includeHistory = false) {
     photoData: photos[0]?.dataUrl ?? row.photo_data ?? null,
     photos,
     responses,
+    commentCount,
     ...(includeHistory ? { history: getSubmissionHistory(row.id) } : {}),
     status: row.status,
     adminNote: row.admin_note,
@@ -2170,6 +2195,153 @@ const server = createServer(async (req, res) => {
       db.prepare('DELETE FROM discussion_replies WHERE id = ?').run(id)
       const updated = db.prepare('SELECT * FROM discussions WHERE id = ?').get(existing.discussion_id)
       sendJson(res, 200, { ok: true, discussion: updated ? toDiscussionDto(updated, true) : null })
+      return
+    }
+
+    // =====================================================
+    // REPORT COMMENTS & HELPFUL FEEDBACK ENDPOINTS
+    // =====================================================
+
+    // 38. List comments for a submission
+    const subCommentsGetMatch = pathname.match(/^\/api\/submissions\/([^/]+)\/comments$/)
+    if (req.method === 'GET' && subCommentsGetMatch) {
+      const subId = decodeURIComponent(subCommentsGetMatch[1])
+      const sub = db.prepare('SELECT id FROM submissions WHERE id = ?').get(subId)
+      if (!sub) {
+        sendJson(res, 404, { ok: false, error: 'Report not found' })
+        return
+      }
+      const rows = db
+        .prepare(
+          `SELECT * FROM report_comments
+           WHERE submission_id = ?
+           ORDER BY created_at ASC`,
+        )
+        .all(subId)
+      sendJson(res, 200, { ok: true, comments: rows.map(toReportCommentDto) })
+      return
+    }
+
+    // 39. Post a comment or helpful tip on a report
+    const subCommentsPostMatch = pathname.match(/^\/api\/submissions\/([^/]+)\/comments$/)
+    if (req.method === 'POST' && subCommentsPostMatch) {
+      const subId = decodeURIComponent(subCommentsPostMatch[1])
+      const sub = db
+        .prepare('SELECT id, user_id, reference_code, title, status FROM submissions WHERE id = ?')
+        .get(subId)
+      if (!sub) {
+        sendJson(res, 404, { ok: false, error: 'Report not found' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const activeUser = lookupActiveSession(req)
+      const text = String(body.body || '').trim()
+      const kind = ALLOWED_COMMENT_KINDS.has(String(body.kind || 'comment'))
+        ? String(body.kind || 'comment')
+        : 'comment'
+
+      if (text.length < 3 || text.length > 800) {
+        sendJson(res, 400, { ok: false, error: 'Comment must be between 3 and 800 characters.' })
+        return
+      }
+
+      const id = `rcm-${generateHex(8)}`
+      const nowIso = new Date().toISOString()
+      const authorName = activeUser
+        ? activeUser.name
+        : String(body.authorName || '').trim().slice(0, 60) || 'Community Guest'
+      const authorRole = activeUser ? activeUser.role : 'Resident'
+
+      db.prepare(
+        `INSERT INTO report_comments
+          (id, submission_id, user_id, author_name, author_role, kind, body, helpful_votes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      ).run(
+        id,
+        subId,
+        activeUser ? activeUser.user_id : null,
+        authorName,
+        authorRole,
+        kind,
+        text,
+        nowIso,
+      )
+
+      // Notify the report author when someone else adds helpful feedback
+      if (!activeUser || activeUser.user_id !== sub.user_id) {
+        const label =
+          kind === 'helpful_tip'
+            ? 'New helpful tip'
+            : kind === 'confirm_issue'
+              ? 'Issue confirmed'
+              : kind === 'fixed_update'
+                ? 'Fix update posted'
+                : 'New comment'
+        createNotification({
+          userId: sub.user_id,
+          submissionId: sub.id,
+          referenceCode: sub.reference_code,
+          title: `${label} on ${sub.reference_code}`,
+          message: `${authorName}: ${text.slice(0, 140)}`,
+          type: 'comment',
+          status: sub.status,
+        })
+      }
+
+      const created = db.prepare('SELECT * FROM report_comments WHERE id = ?').get(id)
+      const commentCount = db
+        .prepare('SELECT COUNT(*) AS c FROM report_comments WHERE submission_id = ?')
+        .get(subId).c
+      sendJson(res, 201, {
+        ok: true,
+        comment: toReportCommentDto(created),
+        commentCount,
+      })
+      return
+    }
+
+    // 40. Mark a comment as helpful
+    const commentVoteMatch = pathname.match(/^\/api\/report-comments\/([^/]+)\/helpful$/)
+    if (req.method === 'POST' && commentVoteMatch) {
+      const id = decodeURIComponent(commentVoteMatch[1])
+      const existing = db.prepare('SELECT id FROM report_comments WHERE id = ?').get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Comment not found' })
+        return
+      }
+      db.prepare('UPDATE report_comments SET helpful_votes = helpful_votes + 1 WHERE id = ?').run(
+        id,
+      )
+      const updated = db.prepare('SELECT helpful_votes FROM report_comments WHERE id = ?').get(id)
+      sendJson(res, 200, { ok: true, helpfulVotes: updated.helpful_votes })
+      return
+    }
+
+    // 41. Delete a comment (author or administrator)
+    const commentDelMatch = pathname.match(/^\/api\/report-comments\/([^/]+)$/)
+    if (req.method === 'DELETE' && commentDelMatch) {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in required to delete a comment.' })
+        return
+      }
+      const id = decodeURIComponent(commentDelMatch[1])
+      const existing = db
+        .prepare('SELECT id, submission_id, user_id FROM report_comments WHERE id = ?')
+        .get(id)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Comment not found' })
+        return
+      }
+      if (activeUser.role !== 'Administrator' && existing.user_id !== activeUser.user_id) {
+        sendJson(res, 403, { ok: false, error: 'You can only delete your own comments.' })
+        return
+      }
+      db.prepare('DELETE FROM report_comments WHERE id = ?').run(id)
+      const commentCount = db
+        .prepare('SELECT COUNT(*) AS c FROM report_comments WHERE submission_id = ?')
+        .get(existing.submission_id).c
+      sendJson(res, 200, { ok: true, commentCount })
       return
     }
 
