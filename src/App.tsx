@@ -39,6 +39,18 @@ import {
   saveGuestBookmarkIds,
   toggleBookmarkOnServer,
 } from './utils/bookmarks'
+import {
+  addPlaceReviewInDb,
+  createPlaceInDb,
+  createUpdateInDb,
+  fetchPlacesFromDb,
+  fetchPreferencesFromDb,
+  fetchUpdatesFromDb,
+  savePreferencesToDb,
+  toggleSavedPlaceInDb,
+  updateCommunityUpdateInDb,
+  verifyPlaceInDb,
+} from './utils/communityData'
 import { clearState, loadState, saveState } from './utils/storage'
 import {
   deleteAuditFromDb,
@@ -84,27 +96,53 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
 
-  // Restore HttpOnly SQLite session & persisted check-in audits on startup
+  // Restore HttpOnly SQLite session & persisted places, audits, updates, and preferences on startup
   useEffect(() => {
     let active = true
-    void Promise.all([fetchCurrentSession(), fetchAuditsFromDb()]).then(
-      ([existing, dbAudits]) => {
-        if (!active) return
-        if (existing) {
-          setSession(existing)
-          setAuthScreenOpen(false)
-          setActiveTab(existing.role === 'Administrator' ? 'admin' : 'home')
-        }
+    void Promise.all([
+      fetchCurrentSession(),
+      fetchAuditsFromDb(),
+      fetchPlacesFromDb(),
+      fetchUpdatesFromDb(),
+    ]).then(([existing, dbAudits, dbPlaces, dbUpdates]) => {
+      if (!active) return
+      if (existing) {
+        setSession(existing)
+        setAuthScreenOpen(false)
+        setActiveTab(existing.role === 'Administrator' ? 'admin' : 'home')
+        void fetchPreferencesFromDb().then((prefs) => {
+          if (!active || !prefs) return
+          setState((prev) => ({
+            ...prev,
+            neighbourhood: prefs.neighbourhood,
+            settings: prefs.settings,
+          }))
+        })
+      }
+      setState((prev) => {
+        let next = prev
         if (dbAudits && dbAudits.length > 0) {
-          setState((prev) => {
-            const seen = new Set(dbAudits.map((a) => a.id))
-            const merged = [...dbAudits, ...prev.audits.filter((a) => !seen.has(a.id))]
-            return { ...prev, audits: merged }
-          })
+          const seen = new Set(dbAudits.map((a) => a.id))
+          next = {
+            ...next,
+            audits: [...dbAudits, ...next.audits.filter((a) => !seen.has(a.id))],
+          }
         }
-        setAuthChecking(false)
-      },
-    )
+        if (dbPlaces) {
+          next = {
+            ...next,
+            places: dbPlaces.places.length > 0 ? dbPlaces.places : next.places,
+            savedPlaceIds: existing ? dbPlaces.savedPlaceIds : next.savedPlaceIds,
+            verifiedPlaceIds: existing ? dbPlaces.verifiedPlaceIds : next.verifiedPlaceIds,
+          }
+        }
+        if (dbUpdates && dbUpdates.length > 0) {
+          next = { ...next, updates: dbUpdates }
+        }
+        return next
+      })
+      setAuthChecking(false)
+    })
     return () => {
       active = false
     }
@@ -266,12 +304,24 @@ export function App() {
   )
 
   const handleToggleSave = (placeId: string) => {
+    const place = state.places.find((p) => p.id === placeId)
+    if (session) {
+      void toggleSavedPlaceInDb(placeId).then((res) => {
+        if (!res) return
+        setState((prev) => ({ ...prev, savedPlaceIds: res.savedPlaceIds }))
+        showToast(
+          res.saved
+            ? `Saved ${place?.name ?? 'place'} to your account`
+            : `Removed ${place?.name ?? 'place'} from saved`,
+        )
+      })
+      return
+    }
     setState((prev) => {
       const exists = prev.savedPlaceIds.includes(placeId)
       const nextIds = exists
         ? prev.savedPlaceIds.filter((id) => id !== placeId)
         : [placeId, ...prev.savedPlaceIds]
-      const place = prev.places.find((p) => p.id === placeId)
       showToast(
         exists
           ? `Removed ${place?.name ?? 'place'} from saved`
@@ -282,8 +332,8 @@ export function App() {
   }
 
   const handleVerifyPlace = (placeId: string) => {
+    if (state.verifiedPlaceIds.includes(placeId)) return
     setState((prev) => {
-      if (prev.verifiedPlaceIds.includes(placeId)) return prev
       const places = prev.places.map((p) =>
         p.id === placeId
           ? { ...p, verifications: p.verifications + 1, lastVerified: 'Just now' }
@@ -295,6 +345,17 @@ export function App() {
         places,
         verifiedPlaceIds: [...prev.verifiedPlaceIds, placeId],
       }
+    })
+    void verifyPlaceInDb(placeId).then((res) => {
+      if (!res) return
+      setState((prev) => ({
+        ...prev,
+        places: prev.places.map((p) => (p.id === placeId ? res.place : p)),
+        verifiedPlaceIds:
+          res.verifiedPlaceIds.length > 0
+            ? res.verifiedPlaceIds
+            : Array.from(new Set([...prev.verifiedPlaceIds, placeId])),
+      }))
     })
   }
 
@@ -343,6 +404,32 @@ export function App() {
       pointsEarned,
     }
 
+    const reviewTags =
+      payload.barrierTags.length > 0
+        ? payload.barrierTags.slice(0, 2)
+        : yesFeatures.slice(0, 2).map((k) => FEATURE_META[k].shortLabel)
+    const mapX = 25 + Math.round(Math.random() * 50)
+    const mapY = 22 + Math.round(Math.random() * 52)
+    const feedEntry = {
+      id: `upd-${Date.now()}`,
+      type: 'audit' as const,
+      title: `Completed check-in (${payload.score}/100)`,
+      location: newRecord.placeName,
+      neighbourhood: newRecord.neighbourhood,
+      description:
+        payload.note ||
+        (payload.barrierTags.length > 0
+          ? `Flagged: ${payload.barrierTags.join(', ')}.`
+          : 'Verified current access conditions and updated the community score.'),
+      author: authorLabel,
+      createdAt: 'Just now',
+      confirmations: 1,
+      confirmedByMe: false,
+      submittedByMe: true,
+      placeId: newRecord.placeId,
+      score: payload.score,
+    }
+
     setState((prev) => {
       let nextPlaces = prev.places
 
@@ -357,10 +444,7 @@ export function App() {
             date: 'Just now',
             score: payload.score,
             note: payload.note || 'Completed a fresh accessibility check-in.',
-            tags:
-              payload.barrierTags.length > 0
-                ? payload.barrierTags.slice(0, 2)
-                : yesFeatures.slice(0, 2).map((k) => FEATURE_META[k].shortLabel),
+            tags: reviewTags,
           }
           return {
             ...p,
@@ -385,8 +469,8 @@ export function App() {
           features: yesFeatures.length > 0 ? yesFeatures : ['stepFree'],
           featureDetails: {},
           highlights: ['Community submitted'],
-          mapX: 25 + Math.round(Math.random() * 50),
-          mapY: 22 + Math.round(Math.random() * 52),
+          mapX,
+          mapY,
           reviews: [
             {
               id: `rev-${Date.now()}`,
@@ -401,26 +485,6 @@ export function App() {
         nextPlaces = [created, ...prev.places]
       }
 
-      const feedEntry = {
-        id: `upd-${Date.now()}`,
-        type: 'audit' as const,
-        title: `Completed check-in (${payload.score}/100)`,
-        location: newRecord.placeName,
-        neighbourhood: newRecord.neighbourhood,
-        description:
-          payload.note ||
-          (payload.barrierTags.length > 0
-            ? `Flagged: ${payload.barrierTags.join(', ')}.`
-            : 'Verified current access conditions and updated the community score.'),
-        author: authorLabel,
-        createdAt: 'Just now',
-        confirmations: 1,
-        confirmedByMe: false,
-        submittedByMe: true,
-        placeId: newRecord.placeId,
-        score: payload.score,
-      }
-
       return {
         ...prev,
         places: nextPlaces,
@@ -430,6 +494,35 @@ export function App() {
     })
 
     void saveAuditToDb(newRecord)
+    if (targetPlace) {
+      void addPlaceReviewInDb(targetPlace.id, {
+        author: authorLabel,
+        score: payload.score,
+        note: payload.note || 'Completed a fresh accessibility check-in.',
+        tags: reviewTags,
+        yesFeatures,
+      })
+    } else if (payload.newPlace) {
+      void createPlaceInDb({
+        id: newRecord.placeId,
+        name: payload.newPlace.name,
+        address: payload.newPlace.address,
+        category: payload.newPlace.category,
+        neighbourhood: payload.newPlace.neighbourhood,
+        score: payload.score,
+        features: yesFeatures.length > 0 ? yesFeatures : ['stepFree'],
+        highlights: ['Community submitted'],
+        mapX,
+        mapY,
+        initialReview: {
+          author: authorLabel,
+          score: payload.score,
+          note: payload.note || 'Added this spot to Accessly with a fresh check-in.',
+          tags: yesFeatures.slice(0, 2).map((k) => FEATURE_META[k].shortLabel),
+        },
+      })
+    }
+    void createUpdateInDb(feedEntry)
     showToast(`Check-in saved to database! +${pointsEarned} pts`)
     return newRecord
   }
@@ -449,27 +542,26 @@ export function App() {
   const handleHazardSubmitted = (sub: AccessibilitySubmission) => {
     const severityForFeed: Severity =
       sub.severity === 'critical' ? 'high' : sub.severity
+    const feedEntry = {
+      id: `upd-${sub.id}`,
+      type: 'barrier' as const,
+      title: `[${sub.referenceCode}] ${sub.title}`,
+      location: sub.location,
+      neighbourhood: sub.neighbourhood,
+      description: sub.description,
+      author: sub.authorName,
+      createdAt: 'Just now',
+      confirmations: 1,
+      confirmedByMe: false,
+      submittedByMe: true,
+      severity: severityForFeed,
+      resolved: false,
+    }
     setState((prev) => ({
       ...prev,
-      updates: [
-        {
-          id: `upd-${sub.id}`,
-          type: 'barrier',
-          title: `[${sub.referenceCode}] ${sub.title}`,
-          location: sub.location,
-          neighbourhood: sub.neighbourhood,
-          description: sub.description,
-          author: sub.authorName,
-          createdAt: 'Just now',
-          confirmations: 1,
-          confirmedByMe: false,
-          submittedByMe: true,
-          severity: severityForFeed,
-          resolved: false,
-        },
-        ...prev.updates,
-      ],
+      updates: [feedEntry, ...prev.updates],
     }))
+    void createUpdateInDb(feedEntry)
     showToast(`Report saved (${sub.referenceCode})! +25 pts`)
   }
 
@@ -478,6 +570,7 @@ export function App() {
       ...prev,
       updates: prev.updates.map((u) => (u.id === updateId ? { ...u, resolved: true } : u)),
     }))
+    void updateCommunityUpdateInDb(updateId, { resolved: true })
     showToast('Marked as resolved. Thanks for updating neighbours!')
   }
 
@@ -486,6 +579,7 @@ export function App() {
       ...prev,
       updates: prev.updates.map((u) => (u.id === updateId ? { ...u, resolved: false } : u)),
     }))
+    void updateCommunityUpdateInDb(updateId, { resolved: false })
     showToast('Barrier reopened for review')
   }
 
@@ -507,10 +601,16 @@ export function App() {
   }
 
   const handleUpdateSettings = (patch: Partial<AccessibilitySettings>) => {
-    setState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }))
+    setState((prev) => {
+      const nextSettings = { ...prev.settings, ...patch }
+      if (session) {
+        void savePreferencesToDb(prev.neighbourhood, nextSettings)
+      }
+      return {
+        ...prev,
+        settings: nextSettings,
+      }
+    })
   }
 
   const handleOpenAuth = (mode: 'login' | 'register') => {
@@ -523,6 +623,18 @@ export function App() {
     setSession(nextSession)
     setAuthScreenOpen(false)
     setActiveTab(nextSession.role === 'Administrator' ? 'admin' : 'home')
+    void Promise.all([fetchPlacesFromDb(), fetchPreferencesFromDb()]).then(
+      ([dbPlaces, prefs]) => {
+        setState((prev) => ({
+          ...prev,
+          places: dbPlaces && dbPlaces.places.length > 0 ? dbPlaces.places : prev.places,
+          savedPlaceIds: dbPlaces ? dbPlaces.savedPlaceIds : prev.savedPlaceIds,
+          verifiedPlaceIds: dbPlaces ? dbPlaces.verifiedPlaceIds : prev.verifiedPlaceIds,
+          neighbourhood: prefs?.neighbourhood ?? (isNewAccount ? nextSession.neighbourhood : prev.neighbourhood),
+          settings: prefs?.settings ?? prev.settings,
+        }))
+      },
+    )
     if (isNewAccount) {
       setState((prev) => ({ ...prev, neighbourhood: nextSession.neighbourhood }))
       showToast(`Welcome to Accessly, ${nextSession.name.split(' ')[0]}! Account verified.`)

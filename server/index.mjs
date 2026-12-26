@@ -113,6 +113,73 @@ const ALLOWED_SUB_CATEGORIES = new Set([
   'Other',
 ])
 
+function safeParseJsonObject(raw) {
+  if (!raw || typeof raw !== 'string') return {}
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function toPlaceDto(row) {
+  const reviews = db
+    .prepare(
+      `SELECT id, author, date_label, score, note, tags_json
+       FROM place_reviews
+       WHERE place_id = ?
+       ORDER BY created_at DESC`,
+    )
+    .all(row.id)
+    .map((r) => ({
+      id: r.id,
+      author: r.author,
+      date: r.date_label,
+      score: r.score,
+      note: r.note,
+      tags: safeParseTags(r.tags_json),
+    }))
+
+  return {
+    id: row.id,
+    name: row.name,
+    address: row.address,
+    category: row.category,
+    neighbourhood: row.neighbourhood,
+    distanceKm: row.distance_km,
+    score: row.score,
+    verifications: row.verifications,
+    lastVerified: row.last_verified,
+    features: safeParseTags(row.features_json),
+    featureDetails: safeParseJsonObject(row.feature_details_json),
+    highlights: safeParseTags(row.highlights_json),
+    caution: row.caution ?? undefined,
+    mapX: row.map_x,
+    mapY: row.map_y,
+    reviews,
+  }
+}
+
+function toCommunityUpdateDto(row, currentUserId = null) {
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    location: row.location,
+    neighbourhood: row.neighbourhood,
+    description: row.description,
+    author: row.author,
+    createdAt: row.created_label,
+    confirmations: row.confirmations,
+    submittedByMe: Boolean(currentUserId && row.user_id && row.user_id === currentUserId),
+    severity: row.severity ?? undefined,
+    resolved: Boolean(row.resolved),
+    placeId: row.place_id ?? undefined,
+    score: row.score ?? undefined,
+  }
+}
+
 function safeParseTags(raw) {
   if (!raw || typeof raw !== 'string') return []
   try {
@@ -343,7 +410,7 @@ function setSecurityHeaders(res, reqOrigin) {
     res.setHeader('Access-Control-Allow-Origin', reqOrigin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
     res.setHeader('Vary', 'Origin')
   }
 }
@@ -2763,6 +2830,421 @@ const server = createServer(async (req, res) => {
         origin,
       })
       sendJson(res, 200, { ok: true })
+      return
+    }
+
+    // =====================================================
+    // PLACES, PLACE REVIEWS, VERIFICATIONS, SAVED PLACES,
+    // COMMUNITY UPDATES & USER ACCESSIBILITY PREFERENCES
+    // =====================================================
+
+    // 49. List all places + user's saved/verified IDs
+    if (req.method === 'GET' && pathname === '/api/places') {
+      const activeUser = lookupActiveSession(req)
+      const places = db
+        .prepare('SELECT * FROM places ORDER BY score DESC, verifications DESC')
+        .all()
+        .map(toPlaceDto)
+
+      let savedPlaceIds = []
+      let verifiedPlaceIds = []
+      if (activeUser) {
+        savedPlaceIds = db
+          .prepare('SELECT place_id FROM saved_places WHERE user_id = ? ORDER BY created_at DESC')
+          .all(activeUser.user_id)
+          .map((r) => r.place_id)
+        verifiedPlaceIds = db
+          .prepare('SELECT place_id FROM place_verifications WHERE user_id = ?')
+          .all(activeUser.user_id)
+          .map((r) => r.place_id)
+      }
+
+      sendJson(res, 200, { ok: true, places, savedPlaceIds, verifiedPlaceIds })
+      return
+    }
+
+    // 50. Create a new place (e.g. from Check-In audit)
+    if (req.method === 'POST' && pathname === '/api/places') {
+      const activeUser = lookupActiveSession(req)
+      const body = await readJsonBody(req)
+      const name = String(body.name || '').trim()
+      const address = String(body.address || '').trim()
+      const category = String(body.category || 'Community').trim()
+      const neighbourhood = String(body.neighbourhood || 'Maplewood').trim()
+      const score = Math.max(0, Math.min(100, Number(body.score) || 75))
+      const features = Array.isArray(body.features)
+        ? body.features.filter((f) => typeof f === 'string')
+        : ['stepFree']
+      const highlights = Array.isArray(body.highlights)
+        ? body.highlights.filter((h) => typeof h === 'string')
+        : ['Community submitted']
+      const mapX = Number(body.mapX) || 50
+      const mapY = Number(body.mapY) || 50
+
+      if (name.length < 2 || address.length < 2) {
+        sendJson(res, 400, { ok: false, error: 'Place name and address are required.' })
+        return
+      }
+
+      const id = String(body.id || '').trim() || `pl-${generateHex(6)}`
+      const nowIso = new Date().toISOString()
+
+      db.prepare(
+        `INSERT INTO places (
+          id, name, address, category, neighbourhood, distance_km, score, verifications,
+          last_verified, features_json, feature_details_json, highlights_json, caution,
+          map_x, map_y, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        name,
+        address,
+        category,
+        neighbourhood,
+        Number(body.distanceKm) || 0.5,
+        score,
+        1,
+        'Just now',
+        JSON.stringify(features),
+        JSON.stringify({}),
+        JSON.stringify(highlights),
+        null,
+        mapX,
+        mapY,
+        nowIso,
+        nowIso,
+      )
+
+      if (body.initialReview && typeof body.initialReview === 'object') {
+        const rev = body.initialReview
+        db.prepare(
+          `INSERT INTO place_reviews (id, place_id, user_id, author, date_label, score, note, tags_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          `rev-${generateHex(6)}`,
+          id,
+          activeUser?.user_id ?? null,
+          String(rev.author || activeUser?.name || 'Community Member').trim(),
+          'Just now',
+          Math.max(0, Math.min(100, Number(rev.score) || score)),
+          String(rev.note || 'Added this spot to Accessly with a fresh check-in.').trim(),
+          JSON.stringify(Array.isArray(rev.tags) ? rev.tags : []),
+          nowIso,
+        )
+      }
+
+      const row = db.prepare('SELECT * FROM places WHERE id = ?').get(id)
+      sendJson(res, 201, { ok: true, place: toPlaceDto(row) })
+      return
+    }
+
+    // 51. Verify a place
+    const placeVerifyMatch = pathname.match(/^\/api\/places\/([^/]+)\/verify$/)
+    if (req.method === 'POST' && placeVerifyMatch) {
+      const placeId = decodeURIComponent(placeVerifyMatch[1])
+      const activeUser = lookupActiveSession(req)
+      const existing = db.prepare('SELECT * FROM places WHERE id = ?').get(placeId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Place not found.' })
+        return
+      }
+
+      const nowIso = new Date().toISOString()
+      if (activeUser) {
+        const already = db
+          .prepare('SELECT 1 FROM place_verifications WHERE user_id = ? AND place_id = ?')
+          .get(activeUser.user_id, placeId)
+        if (!already) {
+          db.prepare(
+            'INSERT INTO place_verifications (user_id, place_id, created_at) VALUES (?, ?, ?)',
+          ).run(activeUser.user_id, placeId, nowIso)
+          db.prepare(
+            'UPDATE places SET verifications = verifications + 1, last_verified = ?, updated_at = ? WHERE id = ?',
+          ).run('Just now', nowIso, placeId)
+        }
+      } else {
+        db.prepare(
+          'UPDATE places SET verifications = verifications + 1, last_verified = ?, updated_at = ? WHERE id = ?',
+        ).run('Just now', nowIso, placeId)
+      }
+
+      const updated = db.prepare('SELECT * FROM places WHERE id = ?').get(placeId)
+      const verifiedPlaceIds = activeUser
+        ? db
+            .prepare('SELECT place_id FROM place_verifications WHERE user_id = ?')
+            .all(activeUser.user_id)
+            .map((r) => r.place_id)
+        : [placeId]
+
+      sendJson(res, 200, { ok: true, place: toPlaceDto(updated), verifiedPlaceIds })
+      return
+    }
+
+    // 52. Add a review / check-in update to an existing place
+    const placeReviewMatch = pathname.match(/^\/api\/places\/([^/]+)\/reviews$/)
+    if (req.method === 'POST' && placeReviewMatch) {
+      const placeId = decodeURIComponent(placeReviewMatch[1])
+      const activeUser = lookupActiveSession(req)
+      const existing = db.prepare('SELECT * FROM places WHERE id = ?').get(placeId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Place not found.' })
+        return
+      }
+
+      const body = await readJsonBody(req)
+      const score = Math.max(0, Math.min(100, Number(body.score) || existing.score))
+      const note = String(body.note || 'Completed a fresh accessibility check-in.').trim()
+      const author = String(body.author || activeUser?.name || 'Community Member').trim()
+      const tags = Array.isArray(body.tags) ? body.tags.filter((t) => typeof t === 'string') : []
+      const yesFeatures = Array.isArray(body.yesFeatures)
+        ? body.yesFeatures.filter((f) => typeof f === 'string')
+        : []
+
+      const nowIso = new Date().toISOString()
+      const blendedScore = Math.round((existing.score * 2 + score) / 3)
+      const mergedFeatures = Array.from(
+        new Set([...safeParseTags(existing.features_json), ...yesFeatures]),
+      )
+
+      db.prepare(
+        `INSERT INTO place_reviews (id, place_id, user_id, author, date_label, score, note, tags_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        `rev-${generateHex(6)}`,
+        placeId,
+        activeUser?.user_id ?? null,
+        author,
+        'Just now',
+        score,
+        note,
+        JSON.stringify(tags),
+        nowIso,
+      )
+
+      db.prepare(
+        `UPDATE places
+         SET score = ?, verifications = verifications + 1, last_verified = ?, features_json = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(blendedScore, 'Just now', JSON.stringify(mergedFeatures), nowIso, placeId)
+
+      const updated = db.prepare('SELECT * FROM places WHERE id = ?').get(placeId)
+      sendJson(res, 201, { ok: true, place: toPlaceDto(updated) })
+      return
+    }
+
+    // 53. Toggle saved place for authenticated user
+    if (req.method === 'POST' && pathname === '/api/places/saved/toggle') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in to sync saved places.' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const placeId = String(body.placeId || '').trim()
+      const place = db.prepare('SELECT id FROM places WHERE id = ?').get(placeId)
+      if (!place) {
+        sendJson(res, 404, { ok: false, error: 'Place not found.' })
+        return
+      }
+
+      const existing = db
+        .prepare('SELECT 1 FROM saved_places WHERE user_id = ? AND place_id = ?')
+        .get(activeUser.user_id, placeId)
+
+      let saved = false
+      if (existing) {
+        db.prepare('DELETE FROM saved_places WHERE user_id = ? AND place_id = ?').run(
+          activeUser.user_id,
+          placeId,
+        )
+      } else {
+        db.prepare(
+          'INSERT INTO saved_places (user_id, place_id, created_at) VALUES (?, ?, ?)',
+        ).run(activeUser.user_id, placeId, new Date().toISOString())
+        saved = true
+      }
+
+      const savedPlaceIds = db
+        .prepare('SELECT place_id FROM saved_places WHERE user_id = ? ORDER BY created_at DESC')
+        .all(activeUser.user_id)
+        .map((r) => r.place_id)
+
+      sendJson(res, 200, { ok: true, saved, savedPlaceIds })
+      return
+    }
+
+    // 54. List community updates
+    if (req.method === 'GET' && pathname === '/api/updates') {
+      const activeUser = lookupActiveSession(req)
+      const rows = db
+        .prepare('SELECT * FROM community_updates ORDER BY created_at DESC')
+        .all()
+      sendJson(res, 200, {
+        ok: true,
+        updates: rows.map((r) => toCommunityUpdateDto(r, activeUser?.user_id ?? null)),
+      })
+      return
+    }
+
+    // 55. Create a community update
+    if (req.method === 'POST' && pathname === '/api/updates') {
+      const activeUser = lookupActiveSession(req)
+      const body = await readJsonBody(req)
+      const type = ['barrier', 'verified', 'audit'].includes(body.type) ? body.type : 'audit'
+      const title = String(body.title || '').trim()
+      const location = String(body.location || '').trim()
+      const neighbourhood = String(body.neighbourhood || 'Maplewood').trim()
+      const description = String(body.description || '').trim()
+      const author = String(body.author || activeUser?.name || 'Community Member').trim()
+
+      if (!title || !location) {
+        sendJson(res, 400, { ok: false, error: 'Title and location are required.' })
+        return
+      }
+
+      const id = String(body.id || '').trim() || `upd-${generateHex(6)}`
+      const nowIso = new Date().toISOString()
+
+      db.prepare(
+        `INSERT INTO community_updates (
+          id, user_id, type, title, location, neighbourhood, description, author,
+          created_label, confirmations, severity, resolved, place_id, score, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        activeUser?.user_id ?? null,
+        type,
+        title,
+        location,
+        neighbourhood,
+        description,
+        author,
+        'Just now',
+        1,
+        body.severity ? String(body.severity) : null,
+        body.resolved ? 1 : 0,
+        body.placeId ? String(body.placeId) : null,
+        typeof body.score === 'number' ? body.score : null,
+        nowIso,
+      )
+
+      const row = db.prepare('SELECT * FROM community_updates WHERE id = ?').get(id)
+      sendJson(res, 201, {
+        ok: true,
+        update: toCommunityUpdateDto(row, activeUser?.user_id ?? null),
+      })
+      return
+    }
+
+    // 56. Update community update status (resolve/reopen or confirm)
+    const updateMatch = pathname.match(/^\/api\/updates\/([^/]+)$/)
+    if (req.method === 'PATCH' && updateMatch) {
+      const updateId = decodeURIComponent(updateMatch[1])
+      const activeUser = lookupActiveSession(req)
+      const existing = db.prepare('SELECT * FROM community_updates WHERE id = ?').get(updateId)
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Community update not found.' })
+        return
+      }
+      const body = await readJsonBody(req)
+      if (typeof body.resolved === 'boolean') {
+        db.prepare('UPDATE community_updates SET resolved = ? WHERE id = ?').run(
+          body.resolved ? 1 : 0,
+          updateId,
+        )
+      }
+      if (body.confirm === true) {
+        db.prepare('UPDATE community_updates SET confirmations = confirmations + 1 WHERE id = ?').run(
+          updateId,
+        )
+      }
+      const updated = db.prepare('SELECT * FROM community_updates WHERE id = ?').get(updateId)
+      sendJson(res, 200, {
+        ok: true,
+        update: toCommunityUpdateDto(updated, activeUser?.user_id ?? null),
+      })
+      return
+    }
+
+    // 57. Get user accessibility preferences
+    if (req.method === 'GET' && pathname === '/api/preferences') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in to load synced preferences.' })
+        return
+      }
+      const row = db
+        .prepare('SELECT * FROM user_preferences WHERE user_id = ?')
+        .get(activeUser.user_id)
+      const userRow = db
+        .prepare('SELECT neighbourhood FROM users WHERE id = ?')
+        .get(activeUser.user_id)
+
+      sendJson(res, 200, {
+        ok: true,
+        neighbourhood: row?.neighbourhood ?? userRow?.neighbourhood ?? 'Maplewood',
+        settings: {
+          theme: row?.theme === 'dark' ? 'dark' : 'light',
+          largeText: Boolean(row?.large_text),
+          highContrast: Boolean(row?.high_contrast),
+          reducedMotion: Boolean(row?.reduced_motion),
+          comfortableSpacing: Boolean(row?.comfortable_spacing),
+        },
+      })
+      return
+    }
+
+    // 58. Save user accessibility preferences
+    if ((req.method === 'PUT' || req.method === 'PATCH') && pathname === '/api/preferences') {
+      const activeUser = lookupActiveSession(req)
+      if (!activeUser) {
+        sendJson(res, 401, { ok: false, error: 'Sign in to sync preferences.' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const settings = body.settings && typeof body.settings === 'object' ? body.settings : body
+      const neighbourhood = String(body.neighbourhood || activeUser.neighbourhood || 'Maplewood').trim()
+      const theme = settings.theme === 'dark' ? 'dark' : 'light'
+      const largeText = settings.largeText ? 1 : 0
+      const highContrast = settings.highContrast ? 1 : 0
+      const reducedMotion = settings.reducedMotion ? 1 : 0
+      const comfortableSpacing = settings.comfortableSpacing ? 1 : 0
+      const nowIso = new Date().toISOString()
+
+      db.prepare(
+        `INSERT INTO user_preferences (
+          user_id, neighbourhood, theme, large_text, high_contrast, reduced_motion, comfortable_spacing, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          neighbourhood = excluded.neighbourhood,
+          theme = excluded.theme,
+          large_text = excluded.large_text,
+          high_contrast = excluded.high_contrast,
+          reduced_motion = excluded.reduced_motion,
+          comfortable_spacing = excluded.comfortable_spacing,
+          updated_at = excluded.updated_at`,
+      ).run(
+        activeUser.user_id,
+        neighbourhood,
+        theme,
+        largeText,
+        highContrast,
+        reducedMotion,
+        comfortableSpacing,
+        nowIso,
+      )
+
+      sendJson(res, 200, {
+        ok: true,
+        neighbourhood,
+        settings: {
+          theme,
+          largeText: Boolean(largeText),
+          highContrast: Boolean(highContrast),
+          reducedMotion: Boolean(reducedMotion),
+          comfortableSpacing: Boolean(comfortableSpacing),
+        },
+      })
       return
     }
 

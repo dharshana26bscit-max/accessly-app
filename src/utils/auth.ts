@@ -29,7 +29,7 @@ const API_BASE = '/api'
 const OFFLINE_ERROR =
   'Cannot reach the Accessly backend server. Run "npm run dev:full" (or "npm run server") to connect to SQLite.'
 
-async function apiRequest<T>(
+export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<{ status: number; data: T | null; networkError: boolean }> {

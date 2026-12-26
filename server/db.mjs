@@ -222,6 +222,89 @@ db.exec(`
     FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS places (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    address TEXT NOT NULL,
+    category TEXT NOT NULL,
+    neighbourhood TEXT NOT NULL,
+    distance_km REAL NOT NULL DEFAULT 0.5,
+    score INTEGER NOT NULL DEFAULT 75,
+    verifications INTEGER NOT NULL DEFAULT 1,
+    last_verified TEXT NOT NULL,
+    features_json TEXT NOT NULL DEFAULT '[]',
+    feature_details_json TEXT NOT NULL DEFAULT '{}',
+    highlights_json TEXT NOT NULL DEFAULT '[]',
+    caution TEXT,
+    map_x REAL NOT NULL DEFAULT 50,
+    map_y REAL NOT NULL DEFAULT 50,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS place_reviews (
+    id TEXT PRIMARY KEY,
+    place_id TEXT NOT NULL,
+    user_id TEXT,
+    author TEXT NOT NULL,
+    date_label TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    note TEXT NOT NULL,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS place_verifications (
+    user_id TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, place_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS saved_places (
+    user_id TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, place_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (place_id) REFERENCES places(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS community_updates (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    location TEXT NOT NULL,
+    neighbourhood TEXT NOT NULL,
+    description TEXT NOT NULL,
+    author TEXT NOT NULL,
+    created_label TEXT NOT NULL,
+    confirmations INTEGER NOT NULL DEFAULT 1,
+    severity TEXT,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    place_id TEXT,
+    score INTEGER,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id TEXT PRIMARY KEY,
+    neighbourhood TEXT NOT NULL DEFAULT 'Maplewood',
+    theme TEXT NOT NULL DEFAULT 'light',
+    large_text INTEGER NOT NULL DEFAULT 0,
+    high_contrast INTEGER NOT NULL DEFAULT 0,
+    reduced_motion INTEGER NOT NULL DEFAULT 0,
+    comfortable_spacing INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_verification_email ON verification_codes(email);
   CREATE INDEX IF NOT EXISTS idx_audit_email ON auth_audit_log(email);
@@ -239,6 +322,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_disc_replies_disc ON discussion_replies(discussion_id);
   CREATE INDEX IF NOT EXISTS idx_report_comments_sub ON report_comments(submission_id);
   CREATE INDEX IF NOT EXISTS idx_bookmarks_user ON report_bookmarks(user_id);
+  CREATE INDEX IF NOT EXISTS idx_places_area ON places(neighbourhood);
+  CREATE INDEX IF NOT EXISTS idx_place_reviews_place ON place_reviews(place_id);
+  CREATE INDEX IF NOT EXISTS idx_community_updates_created ON community_updates(created_at);
 `)
 
 // Safe additive migration for existing SQLite databases created before prompt 7
@@ -775,4 +861,403 @@ if (bmCount === 0) {
   }
 }
 
+// Seed places and place reviews if empty
+export function seedPlacesAndUpdates() {
+  const placeCount = db.prepare('SELECT COUNT(*) AS c FROM places').get().c
+  const nowIso = new Date().toISOString()
+
+  if (placeCount === 0) {
+    const seedPlaces = [
+      {
+        id: 'pl-library',
+        name: 'Maplewood Civic Library',
+        category: 'Library',
+        neighbourhood: 'Maplewood',
+        address: '42 Cedar Avenue',
+        distanceKm: 0.3,
+        score: 96,
+        verifications: 48,
+        lastVerified: '2 hours ago',
+        features: ['stepFree', 'wideDoor', 'restroom', 'seating', 'sensory', 'brailleAudio', 'lighting', 'transit'],
+        featureDetails: {
+          stepFree: 'Dual automatic doors off a flush plaza entrance.',
+          restroom: 'Step-free universal restroom on ground and second floors.',
+          sensory: 'Dedicated quiet reading alcove with soft daylight and noise-reducing panels.',
+          brailleAudio: 'Braille floor maps, large-print collection, and hearing loop at help desk.',
+        },
+        highlights: ['Hearing loop active', 'Low-glare lighting', 'Wide elevator'],
+        caution: null,
+        mapX: 28,
+        mapY: 32,
+        reviews: [
+          {
+            id: 'rev-1',
+            author: 'Maya R.',
+            date: 'Yesterday',
+            score: 98,
+            note: 'Automatic doors respond smoothly and the quiet pod on the left is genuinely peaceful.',
+            tags: ['Step-Free', 'Quiet Zone'],
+          },
+          {
+            id: 'rev-2',
+            author: 'David K.',
+            date: '4 days ago',
+            score: 94,
+            note: 'Braille labels at the lift were recently cleaned and easy to locate.',
+            tags: ['Braille', 'Restroom'],
+          },
+        ],
+      },
+      {
+        id: 'pl-roastery',
+        name: 'Sunbeam Corner Cafe',
+        category: 'Cafe',
+        neighbourhood: 'Maplewood',
+        address: '118 Elm Street',
+        distanceKm: 0.4,
+        score: 84,
+        verifications: 29,
+        lastVerified: 'Yesterday',
+        features: ['stepFree', 'wideDoor', 'seating', 'lighting'],
+        featureDetails: {
+          stepFree: 'Portable low-slope ramp kept permanently anchored beside the front entry.',
+          wideDoor: 'Single leaf opens wide; staff gladly assist during rush hour.',
+          seating: 'Two wheelchair-height tables by the window with movable chairs.',
+        },
+        highlights: ['Large-print menu', 'Friendly counter staff', 'Wide patio'],
+        caution: 'Restroom hallway has a tight 90° turn for larger power chairs.',
+        mapX: 60,
+        mapY: 44,
+        reviews: [
+          {
+            id: 'rev-3',
+            author: 'Priya S.',
+            date: '2 days ago',
+            score: 85,
+            note: 'Patio is super welcoming and the acoustic panels lowered the espresso machine noise.',
+            tags: ['Seating', 'Step-Free'],
+          },
+        ],
+      },
+      {
+        id: 'pl-park',
+        name: 'Greenway Inclusive Park',
+        category: 'Park',
+        neighbourhood: 'Maplewood',
+        address: '7 Meadow Loop',
+        distanceKm: 0.6,
+        score: 92,
+        verifications: 63,
+        lastVerified: '5 hours ago',
+        features: ['stepFree', 'restroom', 'seating', 'sensory', 'brailleAudio', 'transit'],
+        featureDetails: {
+          stepFree: 'Smooth 2.4 m paved loop with gentle slopes under 1:20.',
+          restroom: 'Adult changing table available inside the north pavilion.',
+          seating: 'Shaded benches with armrests every 80 metres.',
+        },
+        highlights: ['Tactile map board', 'Sensory garden', 'Accessible swings'],
+        caution: null,
+        mapX: 74,
+        mapY: 22,
+        reviews: [
+          {
+            id: 'rev-4',
+            author: 'Jonas L.',
+            date: '3 days ago',
+            score: 95,
+            note: 'Even after rain the main path stays grippy and puddle-free.',
+            tags: ['Step-Free', 'Seating'],
+          },
+        ],
+      },
+      {
+        id: 'pl-transit',
+        name: 'Riverside Station Hub',
+        category: 'Transit',
+        neighbourhood: 'Riverside',
+        address: '19 Canal Road',
+        distanceKm: 0.9,
+        score: 71,
+        verifications: 41,
+        lastVerified: '6 hours ago',
+        features: ['stepFree', 'wideDoor', 'transit', 'brailleAudio', 'lighting'],
+        featureDetails: {
+          transit: 'Level boarding on platform 1; audio arrival chime active every 5 min.',
+          brailleAudio: 'Tactile paving runs cleanly from bus bay to ticket gate.',
+        },
+        highlights: ['Audio departure boards', 'Tactile paving', 'Wide fare gate'],
+        caution: 'West lift is operating slowly — allow 3 extra minutes during peak hours.',
+        mapX: 38,
+        mapY: 74,
+        reviews: [
+          {
+            id: 'rev-5',
+            author: 'Nadia B.',
+            date: 'Today',
+            score: 68,
+            note: 'Tactile strips are great, though the west entrance door button needed two presses.',
+            tags: ['Transit', 'Braille'],
+          },
+        ],
+      },
+      {
+        id: 'pl-market',
+        name: 'Harvest Fresh Co-op',
+        category: 'Grocery',
+        neighbourhood: 'Riverside',
+        address: '205 Harbor Street',
+        distanceKm: 1.1,
+        score: 88,
+        verifications: 34,
+        lastVerified: '1 day ago',
+        features: ['stepFree', 'wideDoor', 'restroom', 'lighting', 'transit'],
+        featureDetails: {
+          wideDoor: 'All produce and pantry aisles exceed 120 cm clear width.',
+          lighting: 'Flicker-free overhead LED lighting with low glare flooring.',
+        },
+        highlights: ['Quiet shopping Tue 9–11', 'Low checkout lane', 'Seat-equipped carts'],
+        caution: null,
+        mapX: 66,
+        mapY: 76,
+        reviews: [
+          {
+            id: 'rev-6',
+            author: 'Tomasz W.',
+            date: '5 days ago',
+            score: 90,
+            note: 'Tuesday quiet hour keeps music off and lights dimmed gently. Huge help!',
+            tags: ['Wide Doors', 'Quiet Zone'],
+          },
+        ],
+      },
+      {
+        id: 'pl-clinic',
+        name: 'Oakridge Community Clinic',
+        category: 'Clinic',
+        neighbourhood: 'Oakridge',
+        address: '88 Birch Terrace',
+        distanceKm: 1.4,
+        score: 93,
+        verifications: 52,
+        lastVerified: '3 hours ago',
+        features: ['stepFree', 'wideDoor', 'restroom', 'seating', 'brailleAudio', 'lighting'],
+        featureDetails: {
+          stepFree: 'Covered drop-off zone directly connects to automatic sliding doors.',
+          brailleAudio: 'Visual check-in screen paired with spoken room callouts.',
+        },
+        highlights: ['Step-free drop-off', 'ASL video desk', 'High-contrast signs'],
+        caution: null,
+        mapX: 18,
+        mapY: 60,
+        reviews: [
+          {
+            id: 'rev-7',
+            author: 'Hannah C.',
+            date: 'Yesterday',
+            score: 96,
+            note: 'Waiting area has wide transfer chairs and clear contrast arrows to every room.',
+            tags: ['Lighting', 'Restroom'],
+          },
+        ],
+      },
+      {
+        id: 'pl-hall',
+        name: 'Oakridge Arts & Rec Hall',
+        category: 'Community',
+        neighbourhood: 'Oakridge',
+        address: '15 Pine Square',
+        distanceKm: 1.7,
+        score: 58,
+        verifications: 19,
+        lastVerified: '3 days ago',
+        features: ['seating', 'transit'],
+        featureDetails: {
+          seating: 'Front-row accessible spots available inside the main studio.',
+        },
+        highlights: ['Close to Route 12 bus', 'Helpful volunteers'],
+        caution: 'Front stone entry has two steps; side ramp near parking lacks clear lighting after dusk.',
+        mapX: 82,
+        mapY: 56,
+        reviews: [
+          {
+            id: 'rev-8',
+            author: 'Owen T.',
+            date: '6 days ago',
+            score: 56,
+            note: 'Main hall is lovely once inside, but the side ramp really needs better evening lighting and signage.',
+            tags: ['Dim lighting', 'Missing signage'],
+          },
+        ],
+      },
+    ]
+
+    const insertPlace = db.prepare(
+      `INSERT INTO places (
+        id, name, address, category, neighbourhood, distance_km, score, verifications,
+        last_verified, features_json, feature_details_json, highlights_json, caution,
+        map_x, map_y, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    const insertRev = db.prepare(
+      `INSERT INTO place_reviews (id, place_id, user_id, author, date_label, score, note, tags_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+
+    for (const p of seedPlaces) {
+      insertPlace.run(
+        p.id,
+        p.name,
+        p.address,
+        p.category,
+        p.neighbourhood,
+        p.distanceKm,
+        p.score,
+        p.verifications,
+        p.lastVerified,
+        JSON.stringify(p.features),
+        JSON.stringify(p.featureDetails),
+        JSON.stringify(p.highlights),
+        p.caution,
+        p.mapX,
+        p.mapY,
+        nowIso,
+        nowIso,
+      )
+      for (const r of p.reviews) {
+        insertRev.run(
+          r.id,
+          p.id,
+          null,
+          r.author,
+          r.date,
+          r.score,
+          r.note,
+          JSON.stringify(r.tags),
+          nowIso,
+        )
+      }
+    }
+
+    const maya = db.prepare('SELECT id FROM users WHERE id = ?').get(DEMO_USER.id)
+    if (maya) {
+      db.prepare('INSERT OR IGNORE INTO saved_places (user_id, place_id, created_at) VALUES (?, ?, ?)').run(maya.id, 'pl-library', nowIso)
+      db.prepare('INSERT OR IGNORE INTO saved_places (user_id, place_id, created_at) VALUES (?, ?, ?)').run(maya.id, 'pl-park', nowIso)
+    }
+  }
+
+  const updateCount = db.prepare('SELECT COUNT(*) AS c FROM community_updates').get().c
+  if (updateCount === 0) {
+    const nowMs = Date.now()
+    const seedUpdates = [
+      {
+        id: 'upd-1',
+        type: 'barrier',
+        title: 'Dim lighting on side ramp after 6 PM',
+        location: 'Oakridge Arts & Rec Hall',
+        neighbourhood: 'Oakridge',
+        description: 'Two pathway bollards beside the north parking ramp are out, making edges hard to spot after sunset.',
+        author: 'Owen T.',
+        createdLabel: '3 hours ago',
+        confirmations: 11,
+        severity: 'high',
+        resolved: 0,
+        placeId: 'pl-hall',
+        score: null,
+        offsetMs: 1000 * 60 * 60 * 3,
+      },
+      {
+        id: 'upd-2',
+        type: 'verified',
+        title: 'New tactile map board installed',
+        location: 'Greenway Inclusive Park',
+        neighbourhood: 'Maplewood',
+        description: 'High-contrast raised trail map with QR audio guide is now open at the east entrance gate.',
+        author: 'Maya R.',
+        createdLabel: '5 hours ago',
+        confirmations: 24,
+        severity: null,
+        resolved: 0,
+        placeId: 'pl-park',
+        score: null,
+        offsetMs: 1000 * 60 * 60 * 5,
+      },
+      {
+        id: 'upd-3',
+        type: 'barrier',
+        title: 'West platform lift responding slowly',
+        location: 'Riverside Station Hub',
+        neighbourhood: 'Riverside',
+        description: 'Doors hesitate for ~12 seconds before closing. Still operational; transit desk notified.',
+        author: 'Nadia B.',
+        createdLabel: '6 hours ago',
+        confirmations: 7,
+        severity: 'medium',
+        resolved: 0,
+        placeId: 'pl-transit',
+        score: null,
+        offsetMs: 1000 * 60 * 60 * 6,
+      },
+      {
+        id: 'upd-4',
+        type: 'audit',
+        title: 'Completed full check-in (93/100)',
+        location: 'Oakridge Community Clinic',
+        neighbourhood: 'Oakridge',
+        description: 'Confirmed step-free drop-off bay, clear room callouts, and ASL video support desk are active.',
+        author: 'Hannah C.',
+        createdLabel: 'Yesterday',
+        confirmations: 9,
+        severity: null,
+        resolved: 0,
+        placeId: 'pl-clinic',
+        score: 93,
+        offsetMs: 1000 * 60 * 60 * 24,
+      },
+      {
+        id: 'upd-5',
+        type: 'verified',
+        title: 'Temporary ramp replaced with permanent slope',
+        location: 'Sunbeam Corner Cafe',
+        neighbourhood: 'Maplewood',
+        description: 'Non-slip brushed aluminum ramp now flush with the sidewalk curb.',
+        author: 'Priya S.',
+        createdLabel: '2 days ago',
+        confirmations: 18,
+        severity: null,
+        resolved: 1,
+        placeId: 'pl-roastery',
+        score: null,
+        offsetMs: 1000 * 60 * 60 * 48,
+      },
+    ]
+
+    const insUpd = db.prepare(
+      `INSERT INTO community_updates (
+        id, user_id, type, title, location, neighbourhood, description, author,
+        created_label, confirmations, severity, resolved, place_id, score, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    for (const u of seedUpdates) {
+      insUpd.run(
+        u.id,
+        null,
+        u.type,
+        u.title,
+        u.location,
+        u.neighbourhood,
+        u.description,
+        u.author,
+        u.createdLabel,
+        u.confirmations,
+        u.severity,
+        u.resolved,
+        u.placeId,
+        u.score,
+        new Date(nowMs - u.offsetMs).toISOString(),
+      )
+    }
+  }
+}
+
+seedPlacesAndUpdates()
 cleanupExpiredRows()
